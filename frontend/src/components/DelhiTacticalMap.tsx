@@ -27,12 +27,6 @@ interface DelhiTacticalMapProps {
   onSelectZone: (zone: Zone) => void;
 }
 
-const RISK_HEAT_COLOR: Record<Zone["riskLevel"], string> = {
-  CRITICAL: "#dc2626",
-  WATCH: "#d97706",
-  NORMAL: "#64748b",
-};
-
 interface GeoFeatureCollection {
   type: "FeatureCollection";
   features: Array<{
@@ -40,6 +34,36 @@ interface GeoFeatureCollection {
     properties: Record<string, unknown>;
     geometry: unknown;
   }>;
+}
+
+// Smooth cold-wave thermal ramp (calm dampened ice-slate -> frost-blue -> deep cold-snap crimson-slate)
+// Keeps background calm so Gold drivers/camps and Red SOS beacons stand out cleanly.
+function tempToDampenedColor(tempC: number, deltaT6h: number): string {
+  if (tempC <= 7.0 || deltaT6h <= -10.0) return "#7f1d1d"; // Severe cold-snap pocket (muted crimson)
+  if (tempC <= 8.5 || deltaT6h <= -7.0) return "#1e3a5f";  // Cold pocket (muted frost navy)
+  if (tempC <= 10.5) return "#1e293b";                     // Cool urban baseline (slate)
+  return "#111827";                                        // Mild baseline (charcoal)
+}
+
+// Smooth Inverse-Distance-Weighted (IDW) temperature interpolation across all 290 real wards
+function interpolateWardThermal(
+  lat: number,
+  lon: number,
+  zones: Zone[]
+): { tempC: number; deltaT6h: number } {
+  if (!zones.length) return { tempC: 10, deltaT6h: -5 };
+  let wSum = 0;
+  let tSum = 0;
+  let dSum = 0;
+  for (const z of zones) {
+    const d2 = (lat - z.lat) ** 2 + (lon - z.lon) ** 2;
+    if (d2 < 1e-8) return { tempC: z.tempC, deltaT6h: z.deltaT6h };
+    const w = 1 / Math.pow(d2, 1.35);
+    wSum += w;
+    tSum += w * z.tempC;
+    dSum += w * z.deltaT6h;
+  }
+  return { tempC: tSum / wSum, deltaT6h: dSum / wSum };
 }
 
 export default function DelhiTacticalMap({
@@ -67,7 +91,6 @@ export default function DelhiTacticalMap({
   const [zoomLevel, setZoomLevel] = useState<number>(10.7);
   const [hoverInfo, setHoverInfo] = useState<string | null>(null);
 
-  // Natural zoom controls road/pin density only (never controls user authority/tier)
   const detailTier = zoomLevel >= 13.0 ? 3 : zoomLevel >= 11.4 ? 2 : 1;
 
   const applyGrayscaleBase = (map: maplibregl.Map, tier: number) => {
@@ -77,9 +100,9 @@ export default function DelhiTacticalMap({
       if (layer.id.startsWith("fp-")) continue;
       try {
         if (layer.type === "background") {
-          map.setPaintProperty(layer.id, "background-color", "#0b0c0e");
+          map.setPaintProperty(layer.id, "background-color", "#0b0d11");
         } else if (layer.id.includes("water") && layer.type === "fill") {
-          map.setPaintProperty(layer.id, "fill-color", "#14171c");
+          map.setPaintProperty(layer.id, "fill-color", "#141821");
         } else if (
           layer.type === "line" &&
           (layer.id.includes("road") || layer.id.includes("highway") || layer.id.includes("street"))
@@ -89,14 +112,14 @@ export default function DelhiTacticalMap({
             layer.id.includes("trunk") ||
             layer.id.includes("primary") ||
             layer.id.includes("highway");
-          map.setPaintProperty(layer.id, "line-color", isMajor ? "#525866" : "#272b33");
+          map.setPaintProperty(layer.id, "line-color", isMajor ? "#4b5563" : "#222730");
           map.setPaintProperty(
             layer.id,
             "line-opacity",
-            isMajor ? (tier >= 2 ? 0.72 : 0.42) : tier >= 2 ? 0.45 : 0.18
+            isMajor ? (tier >= 2 ? 0.78 : 0.48) : tier >= 2 ? 0.45 : 0.2
           );
         } else if (layer.type === "symbol") {
-          map.setPaintProperty(layer.id, "text-opacity", tier >= 3 ? 0.65 : tier === 2 ? 0.32 : 0.12);
+          map.setPaintProperty(layer.id, "text-opacity", tier >= 3 ? 0.65 : tier === 2 ? 0.3 : 0.14);
         }
       } catch {
         // Ignore layers without matching properties
@@ -141,51 +164,23 @@ export default function DelhiTacticalMap({
 
       baseGeoRef.current = { zones: zonesRes, subZones: subZonesRes };
 
-      map.addSource("fp-zones", { type: "geojson", data: zonesRes });
       map.addSource("fp-subzones", { type: "geojson", data: subZonesRes });
+      map.addSource("fp-zones", { type: "geojson", data: zonesRes });
       map.addSource("fp-outside-mask", { type: "geojson", data: maskRes });
       map.addSource("fp-delhi-boundary", { type: "geojson", data: boundaryRes });
       map.addSource("fp-routes", {
         type: "geojson",
         data: { type: "FeatureCollection", features: [] },
       });
-      map.addSource("fp-heatmap-pts", {
-        type: "geojson",
-        data: { type: "FeatureCollection", features: [] },
-      });
 
+      // Smooth IDW 290-ward thermal choropleth (replaces blobby circles; roads stay crisp above/through)
       map.addLayer({
-        id: "fp-zones-fill",
+        id: "fp-subzones-fill",
         type: "fill",
-        source: "fp-zones",
+        source: "fp-subzones",
         paint: {
-          "fill-color": ["coalesce", ["get", "color"], "#64748b"],
-          "fill-opacity": ["coalesce", ["get", "fillOpacity"], 0.14],
-        },
-      });
-
-      map.addLayer({
-        id: "fp-thermal-heatmap",
-        type: "heatmap",
-        source: "fp-heatmap-pts",
-        paint: {
-          "heatmap-weight": ["coalesce", ["get", "weight"], 0.5],
-          "heatmap-intensity": 0.82,
-          "heatmap-radius": ["interpolate", ["linear"], ["zoom"], 10, 62, 13, 110],
-          "heatmap-opacity": 0.34,
-          "heatmap-color": [
-            "interpolate",
-            ["linear"],
-            ["heatmap-density"],
-            0,
-            "rgba(0,0,0,0)",
-            0.3,
-            "rgba(148, 163, 184, 0.25)",
-            0.6,
-            "rgba(217, 119, 6, 0.45)",
-            1,
-            "rgba(220, 38, 38, 0.65)",
-          ],
+          "fill-color": ["coalesce", ["get", "heatColor"], "#1e293b"],
+          "fill-opacity": ["coalesce", ["get", "heatOpacity"], 0.28],
         },
       });
 
@@ -194,53 +189,68 @@ export default function DelhiTacticalMap({
         type: "line",
         source: "fp-subzones",
         paint: {
-          "line-color": ["coalesce", ["get", "lineColor"], "#71717a"],
-          "line-width": 0.7,
-          "line-opacity": ["coalesce", ["get", "lineOpacity"], 0],
+          "line-color": ["coalesce", ["get", "lineColor"], "#3f3f46"],
+          "line-width": 0.55,
+          "line-opacity": ["coalesce", ["get", "lineOpacity"], 0.16],
         },
       });
 
+      // Zone Outer Borders (subtle architectural lines)
       map.addLayer({
         id: "fp-zones-line",
         type: "line",
         source: "fp-zones",
         paint: {
           "line-color": ["coalesce", ["get", "lineColor"], "#71717a"],
-          "line-width": 1.2,
-          "line-opacity": ["coalesce", ["get", "lineOpacity"], 0.55],
+          "line-width": 1.35,
+          "line-opacity": ["coalesce", ["get", "lineOpacity"], 0.65],
         },
       });
 
+      // Invisible click-target fill for Zones
+      map.addLayer({
+        id: "fp-zones-hit",
+        type: "fill",
+        source: "fp-zones",
+        paint: {
+          "fill-color": "#000000",
+          "fill-opacity": 0,
+        },
+      });
+
+      // Active Driver & Rescue Routes (Visible in L2 & L3)
       map.addLayer({
         id: "fp-routes-line",
         type: "line",
         source: "fp-routes",
         paint: {
           "line-color": ["coalesce", ["get", "color"], "#ef4444"],
-          "line-width": 2.6,
+          "line-width": 2.4,
           "line-dasharray": [2, 1.4],
-          "line-opacity": 0.9,
+          "line-opacity": 0.92,
         },
       });
 
+      // Outside-Delhi Grayout Veil
       map.addLayer({
         id: "fp-outside-mask-fill",
         type: "fill",
         source: "fp-outside-mask",
         paint: {
           "fill-color": "#050608",
-          "fill-opacity": 0.9,
+          "fill-opacity": 0.92,
         },
       });
 
+      // NCT Delhi Crisp Perimeter
       map.addLayer({
         id: "fp-delhi-border",
         type: "line",
         source: "fp-delhi-boundary",
         paint: {
-          "line-color": "#a1a1aa",
-          "line-width": 1.8,
-          "line-opacity": 0.85,
+          "line-color": "#9ca3af",
+          "line-width": 1.6,
+          "line-opacity": 0.75,
         },
       });
 
@@ -250,18 +260,18 @@ export default function DelhiTacticalMap({
         source: "fp-zones",
         layout: {
           "text-field": ["coalesce", ["get", "label"], ["get", "name"]],
-          "text-size": 10.5,
+          "text-size": 10,
           "text-font": ["Open Sans Bold", "Arial Unicode MS Bold"],
           "text-allow-overlap": true,
         },
         paint: {
           "text-color": ["coalesce", ["get", "labelColor"], "#d4d4d8"],
-          "text-halo-color": "#09090b",
-          "text-halo-width": 1.6,
+          "text-halo-color": "#090b0e",
+          "text-halo-width": 1.5,
         },
       });
 
-      map.on("click", "fp-zones-fill", (ev) => {
+      map.on("click", "fp-zones-hit", (ev) => {
         const props = ev.features?.[0]?.properties;
         if (!props || !props.inScope) return;
         const found = zones.find((z) => z.zoneId === props.zoneId);
@@ -303,6 +313,11 @@ export default function DelhiTacticalMap({
     applyGrayscaleBase(map, detailTier);
 
     const zoneMap = new Map(zones.map((z) => [z.zoneId, z]));
+    const inScopeZones = zones.filter((z) =>
+      adminUser.adminTier === "CAMP"
+        ? shelters.some((s) => s.shelterId === adminUser.scopeId && s.zoneId === z.zoneId)
+        : isInJurisdiction({ zoneId: z.zoneId }, adminUser)
+    );
 
     const enrichedZones: GeoFeatureCollection = {
       type: "FeatureCollection",
@@ -313,61 +328,43 @@ export default function DelhiTacticalMap({
           adminUser.adminTier === "CAMP"
             ? shelters.some((s) => s.shelterId === adminUser.scopeId && s.zoneId === zoneId)
             : isInJurisdiction({ zoneId }, adminUser);
-        const color = inScope && z ? RISK_HEAT_COLOR[z.riskLevel] : "#27272a";
         return {
           ...feat,
           properties: {
             ...feat.properties,
             inScope,
-            color,
-            fillOpacity: inScope ? (z?.riskLevel === "CRITICAL" ? 0.2 : 0.1) : 0.05,
-            lineColor: inScope ? "#71717a" : "#27272a",
-            lineOpacity: inScope ? 0.65 : 0.15,
+            lineColor: inScope ? "#9ca3af" : "#27272a",
+            lineOpacity: inScope ? 0.55 : 0.14,
             label: z ? `${z.name.toUpperCase()} · ${z.tempC}°C` : String(feat.properties.name),
-            labelColor: inScope ? "#e4e4e7" : "#3f3f46",
+            labelColor: inScope ? "#e5e7eb" : "#3f3f46",
           },
         };
       }),
     };
 
+    // Smooth IDW thermal interpolation across all 290 real wards (zero circular blobs)
     const enrichedSubZones: GeoFeatureCollection = {
       type: "FeatureCollection",
-      features:
-        detailTier >= 2
-          ? baseGeo.subZones.features.map((feat) => {
-              const zoneId = String(feat.properties.zoneId);
-              const inScope =
-                adminUser.adminTier === "CAMP"
-                  ? shelters.some((s) => s.shelterId === adminUser.scopeId && s.zoneId === zoneId)
-                  : isInJurisdiction({ zoneId }, adminUser);
-              return {
-                ...feat,
-                properties: {
-                  ...feat.properties,
-                  lineColor: inScope ? "#71717a" : "#27272a",
-                  lineOpacity: inScope ? 0.38 : 0.08,
-                },
-              };
-            })
-          : [],
-    };
-
-    // Only emit heatmap weights for in-jurisdiction zones so outside-jurisdiction remains grayed out
-    const heatPoints: GeoFeatureCollection = {
-      type: "FeatureCollection",
-      features: zones
-        .filter((z) =>
+      features: baseGeo.subZones.features.map((feat) => {
+        const zoneId = String(feat.properties.zoneId);
+        const cLat = Number(feat.properties.centerLat ?? 28.65);
+        const cLon = Number(feat.properties.centerLon ?? 77.2);
+        const inScope =
           adminUser.adminTier === "CAMP"
-            ? shelters.some((s) => s.shelterId === adminUser.scopeId && s.zoneId === z.zoneId)
-            : isInJurisdiction({ zoneId: z.zoneId }, adminUser)
-        )
-        .map((z) => ({
-          type: "Feature",
+            ? shelters.some((s) => s.shelterId === adminUser.scopeId && s.zoneId === zoneId)
+            : isInJurisdiction({ zoneId }, adminUser);
+        const interp = interpolateWardThermal(cLat, cLon, inScopeZones.length ? inScopeZones : zones);
+        return {
+          ...feat,
           properties: {
-            weight: z.riskLevel === "CRITICAL" ? 1 : z.riskLevel === "WATCH" ? 0.65 : 0.25,
+            ...feat.properties,
+            heatColor: inScope ? tempToDampenedColor(interp.tempC, interp.deltaT6h) : "#18181b",
+            heatOpacity: inScope ? 0.34 : 0.08,
+            lineColor: inScope ? "#4b5563" : "#1f2937",
+            lineOpacity: detailTier >= 2 ? (inScope ? 0.34 : 0.08) : inScope ? 0.12 : 0.04,
           },
-          geometry: { type: "Point", coordinates: [z.lon, z.lat] },
-        })),
+        };
+      }),
     };
 
     const routeFeatures: GeoFeatureCollection = {
@@ -410,7 +407,6 @@ export default function DelhiTacticalMap({
 
     (map.getSource("fp-zones") as maplibregl.GeoJSONSource)?.setData(enrichedZones as never);
     (map.getSource("fp-subzones") as maplibregl.GeoJSONSource)?.setData(enrichedSubZones as never);
-    (map.getSource("fp-heatmap-pts") as maplibregl.GeoJSONSource)?.setData(heatPoints as never);
     (map.getSource("fp-routes") as maplibregl.GeoJSONSource)?.setData(routeFeatures as never);
 
     markersRef.current.forEach((m) => m.remove());
@@ -421,19 +417,19 @@ export default function DelhiTacticalMap({
       markersRef.current.push(m);
     };
 
-    // Camps & Shelters (outside jurisdiction strictly grayed out & non-interactive)
+    // Camps & Shelters
     for (const s of shelters) {
       const inScope = isInJurisdiction({ zoneId: s.zoneId, shelterId: s.shelterId }, adminUser);
       const el = document.createElement("div");
       el.style.pointerEvents = inScope ? "auto" : "none";
-      el.style.opacity = inScope ? "1" : "0.18";
+      el.style.opacity = inScope ? "1" : "0.16";
       el.onmouseenter = () =>
         inScope && setHoverInfo(`CAMP // ${s.name} · ${s.bedsOpen}/${s.bedsTotal} Beds Open`);
       el.onmouseleave = () => setHoverInfo(null);
       const border = !inScope ? "#3f3f46" : s.type === "CLINIC" ? "#ef4444" : "#f59e0b";
       el.innerHTML = `
         <div class="flex items-center gap-1">
-          <div style="border-color:${border}" class="flex h-5 w-5 items-center justify-center rounded border bg-[#0d0c0e]/95 font-mono text-[9px] font-bold text-stone-100">
+          <div style="border-color:${border}" class="flex h-5 w-5 items-center justify-center rounded border bg-[#0c0e12]/95 font-mono text-[9px] font-bold text-stone-100">
             ${s.type === "CLINIC" ? "H+" : s.type === "RELIEF_CAMP" ? "C" : "S"}
           </div>
           ${
@@ -455,7 +451,7 @@ export default function DelhiTacticalMap({
         adminUser.adminTier === "CAMP" ? false : isInJurisdiction({ zoneId: v.zoneId }, adminUser);
       const el = document.createElement("div");
       el.style.pointerEvents = inScope ? "auto" : "none";
-      el.style.opacity = inScope ? "1" : "0.16";
+      el.style.opacity = inScope ? "1" : "0.14";
       el.onmouseenter = () =>
         inScope && setHoverInfo(`RESPONDER // ${v.name} · ${v.vehicle || v.skills.join(", ")}`);
       el.onmouseleave = () => setHoverInfo(null);
@@ -463,7 +459,7 @@ export default function DelhiTacticalMap({
         el.innerHTML = `
           <div class="rounded border ${
             inScope ? "border-amber-400/80 text-amber-200" : "border-zinc-700 text-zinc-600"
-          } bg-[#140e08]/95 px-1.5 py-0.5 font-mono text-[9px] font-bold">
+          } bg-[#111318]/95 px-1.5 py-0.5 font-mono text-[9px] font-bold">
             ▲ ${detailTier >= 3 && inScope ? v.name.split(" ")[0] : "DRV"}
           </div>
         `;
@@ -486,7 +482,7 @@ export default function DelhiTacticalMap({
           adminUser.adminTier === "CAMP" ? false : isInJurisdiction({ zoneId: m.zoneId }, adminUser);
         const el = document.createElement("div");
         el.style.pointerEvents = inScope ? "auto" : "none";
-        el.style.opacity = inScope ? "0.95" : "0.16";
+        el.style.opacity = inScope ? "0.95" : "0.14";
         el.onmouseenter = () => inScope && setHoverInfo(`MEMBER // ${m.name} (${m.age}) · ${m.riskTag}`);
         el.onmouseleave = () => setHoverInfo(null);
         el.innerHTML = `<div class="h-2.5 w-2.5 rounded-full border border-black ${
@@ -508,7 +504,7 @@ export default function DelhiTacticalMap({
       const el = document.createElement("button");
       el.type = "button";
       el.style.pointerEvents = inScope ? "auto" : "none";
-      el.style.opacity = inScope ? "1" : "0.2";
+      el.style.opacity = inScope ? "1" : "0.18";
       el.onmouseenter = () =>
         inScope &&
         setHoverInfo(
@@ -526,7 +522,7 @@ export default function DelhiTacticalMap({
         </div>
         ${
           detailTier >= 2 && inScope
-            ? `<span style="border-color:${color};color:${color}" class="absolute -top-4 whitespace-nowrap rounded border bg-[#09090b]/95 px-1 font-mono text-[8.5px] font-bold">${inc.type} · ${inc.triage.severityScore}/10</span>`
+            ? `<span style="border-color:${color};color:${color}" class="absolute -top-4 whitespace-nowrap rounded border bg-[#090b0e]/95 px-1 font-mono text-[8.5px] font-bold">${inc.type} · ${inc.triage.severityScore}/10</span>`
             : ""
         }
       `;
@@ -547,12 +543,12 @@ export default function DelhiTacticalMap({
   ]);
 
   return (
-    <div className="relative h-full w-full overflow-hidden bg-[#08090b]">
+    <div className="relative h-full w-full overflow-hidden bg-[#090b0e]">
       <div ref={containerRef} className="h-full w-full" />
 
-      {/* Top-Center Authority Level Switcher (HQ -> Ward -> Camp Desk) + Hover Tooltip */}
+      {/* Top-Center Authority Level Switcher + Hover Tooltip */}
       <div className="fixed left-1/2 top-3 z-20 flex -translate-x-1/2 flex-col items-center gap-1.5">
-        <div className="flex items-center gap-2 rounded-full border border-amber-500/35 bg-[#0b0a0c]/88 px-3.5 py-1.5 font-mono text-[10.5px] backdrop-blur-md">
+        <div className="flex items-center gap-2 rounded-full border border-amber-500/35 bg-[#0c0e12]/88 px-3.5 py-1.5 font-mono text-[10.5px] backdrop-blur-md">
           <span className="font-bold text-amber-300">AUTHORITY LEVEL:</span>
           <select
             aria-label="Authority Jurisdiction Level"
@@ -585,8 +581,8 @@ export default function DelhiTacticalMap({
         )}
       </div>
 
-      {/* Bottom-Center Unobtrusive Map Legend */}
-      <div className="pointer-events-none fixed bottom-3 left-1/2 z-10 flex -translate-x-1/2 items-center gap-4 rounded-full border border-stone-800/90 bg-black/75 px-4 py-1 font-mono text-[9.5px] text-stone-400 backdrop-blur-md">
+      {/* Bottom-Center Clean Legend */}
+      <div className="pointer-events-none fixed bottom-3 left-1/2 z-10 flex -translate-x-1/2 items-center gap-4 rounded-full border border-stone-800/90 bg-[#0c0e12]/85 px-4 py-1 font-mono text-[9.5px] text-stone-400 backdrop-blur-md">
         <span className="text-red-400">◎ SOS / ALERT</span>
         <span className="text-amber-300">▲ RELIEF DRIVER</span>
         <span className="text-amber-200">◆ VOLUNTEER</span>

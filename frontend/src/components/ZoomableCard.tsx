@@ -74,7 +74,7 @@ export default function ZoomableCard({
       >
         <div
           onClick={!isExpanded ? onExpand : undefined}
-          className={`relative overflow-hidden rounded-2xl border ${borderCls} bg-[#0b0a0c]/88 shadow-2xl backdrop-blur-xl ${
+          className={`relative overflow-hidden rounded-2xl border ${borderCls} bg-[#0c0e12]/82 shadow-2xl backdrop-blur-xl ${
             !isExpanded ? "cursor-pointer hover:border-amber-400/75" : ""
           }`}
           style={{
