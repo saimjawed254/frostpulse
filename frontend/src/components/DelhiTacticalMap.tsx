@@ -49,13 +49,13 @@ function interpolateSubWardThermal(
   const src = points.length
     ? points
     : zones.map((z) => ({
-        lat: z.lat,
-        lon: z.lon,
-        tempC: z.tempC,
-        feelsLikeC: z.feelsLikeC,
-        deltaT6h: z.deltaT6h,
-        visibilityM: z.visibilityM,
-      }));
+      lat: z.lat,
+      lon: z.lon,
+      tempC: z.tempC,
+      feelsLikeC: z.feelsLikeC,
+      deltaT6h: z.deltaT6h,
+      visibilityM: z.visibilityM,
+    }));
   if (!src.length) return { tempC: 13.5, deltaT6h: -3.5 };
 
   let wSum = 0;
@@ -122,7 +122,7 @@ export default function DelhiTacticalMap({
 
   const detailTier = zoomLevel >= 13.0 ? 3 : zoomLevel >= 11.4 ? 2 : 1;
 
-  // Apply Lima-style Deep Midnight Blue base + Golden Highways by Road Width + Ice-Blue Minor Street Mesh
+  // Saint Petersburg Blueprint Style: Deep navy base + ice-white/blue highways + dense blue street mesh & buildings (zero gold roads, zero white shields)
   const applyFuturisticRoadStyle = (map: maplibregl.Map, tier: number) => {
     const style = map.getStyle();
     if (!style?.layers) return;
@@ -132,90 +132,92 @@ export default function DelhiTacticalMap({
       const id = layer.id;
 
       try {
+        if (
+          id.includes("shield") ||
+          id.includes("highway-name") ||
+          id.includes("poi") ||
+          id.includes("aeroway") ||
+          id.includes("rail") ||
+          id.includes("casing")
+        ) {
+          map.setLayoutProperty(id, "visibility", "none");
+          continue;
+        }
+
         if (layer.type === "background") {
-          map.setPaintProperty(id, "background-color", "#051122");
+          map.setPaintProperty(id, "background-color", "#0f2947");
         } else if (id.includes("water") && layer.type === "fill") {
-          map.setPaintProperty(id, "fill-color", "#030c18");
+          map.setPaintProperty(id, "fill-color", "#08182d");
         } else if (id.includes("water") && layer.type === "line") {
-          map.setPaintProperty(id, "line-color", "#1d4ed8");
-          map.setPaintProperty(id, "line-opacity", 0.55);
+          map.setPaintProperty(id, "line-color", "#3b82f6");
+          map.setPaintProperty(id, "line-opacity", 0.45);
         } else if (layer.type === "fill" && (id.includes("land") || id.includes("park") || id.includes("building"))) {
-          map.setPaintProperty(id, "fill-color", id.includes("building") ? "#0b223d" : "#07182d");
-          map.setPaintProperty(id, "fill-opacity", id.includes("building") ? 0.5 : 0.45);
+          map.setPaintProperty(id, "fill-color", id.includes("building") ? "#1b4470" : "#123052");
+          map.setPaintProperty(id, "fill-opacity", id.includes("building") ? 0.65 : 0.45);
         } else if (layer.type === "line" && (id.includes("road") || id.includes("bridge") || id.includes("tunnel"))) {
-          if (id.includes("casing")) {
-            // Subtle warm casing on highways; hide heavy dark casings on minor roads so the blue mesh glows cleanly
-            const isMajorCasing = id.includes("motorway") || id.includes("trunk") || id.includes("primary");
-            map.setPaintProperty(id, "line-color", isMajorCasing ? "#451a03" : "#07182d");
-            map.setPaintProperty(id, "line-opacity", isMajorCasing ? 0.45 : 0.08);
-          } else if (id.includes("motorway") || id.includes("trunk")) {
-            // Widest expressways & Ring Roads -> Luminous Gold
-            map.setPaintProperty(id, "line-color", "#fbbf24");
+          if (id.includes("motorway") || id.includes("trunk")) {
+            // Expressways & Ring Roads -> Crisp ice-white-blue
+            map.setPaintProperty(id, "line-color", "#e0f2fe");
             map.setPaintProperty(id, "line-opacity", 0.92);
             map.setPaintProperty(id, "line-width", [
               "interpolate",
               ["linear"],
               ["zoom"],
-              9,
-              1.6,
-              12,
-              2.6,
-              15,
-              4.2,
-            ]);
-          } else if (id.includes("primary")) {
-            // Major arterial roads -> Warm Golden-Amber
-            map.setPaintProperty(id, "line-color", "#f59e0b");
-            map.setPaintProperty(id, "line-opacity", 0.82);
-            map.setPaintProperty(id, "line-width", [
-              "interpolate",
-              ["linear"],
-              ["zoom"],
-              9,
-              1.1,
-              12,
-              1.8,
-              15,
+              10,
+              1.05,
+              13,
+              1.9,
+              16,
               3.0,
             ]);
-          } else if (id.includes("secondary") || id.includes("tertiary")) {
-            // Medium collector roads -> Luminous Cyan-Blue
-            map.setPaintProperty(id, "line-color", "#38bdf8");
-            map.setPaintProperty(id, "line-opacity", tier >= 2 ? 0.72 : 0.56);
+          } else if (id.includes("primary")) {
+            // Primary roads -> Pale sky-blue
+            map.setPaintProperty(id, "line-color", "#bae6fd");
+            map.setPaintProperty(id, "line-opacity", 0.8);
             map.setPaintProperty(id, "line-width", [
               "interpolate",
               ["linear"],
               ["zoom"],
-              9,
-              0.7,
-              12,
-              1.2,
-              15,
-              2.1,
+              10,
+              0.75,
+              13,
+              1.35,
+              16,
+              2.2,
+            ]);
+          } else if (id.includes("secondary") || id.includes("tertiary")) {
+            map.setPaintProperty(id, "line-color", "#7dd3fc");
+            map.setPaintProperty(id, "line-opacity", 0.68);
+            map.setPaintProperty(id, "line-width", [
+              "interpolate",
+              ["linear"],
+              ["zoom"],
+              10,
+              0.55,
+              13,
+              0.95,
+              16,
+              1.6,
             ]);
           } else {
-            // Fine dense neighborhood streets -> Pale Ice-Blue Mesh
-            map.setPaintProperty(id, "line-color", "#7dd3fc");
-            map.setPaintProperty(id, "line-opacity", tier >= 2 ? 0.45 : 0.34);
+            map.setPaintProperty(id, "line-color", "#60a5fa");
+            map.setPaintProperty(id, "line-opacity", 0.52);
             map.setPaintProperty(id, "line-width", [
               "interpolate",
               ["linear"],
               ["zoom"],
-              9,
+              10,
               0.38,
-              12,
-              0.65,
-              15,
+              13,
+              0.68,
+              16,
               1.15,
             ]);
           }
-        } else if (layer.type === "line" && id.includes("rail")) {
-          map.setPaintProperty(id, "line-color", "#1e3a5f");
-          map.setPaintProperty(id, "line-opacity", 0.3);
         } else if (layer.type === "symbol") {
-          map.setPaintProperty(id, "text-color", "#bae6fd");
-          map.setPaintProperty(id, "text-halo-color", "#040d1a");
-          map.setPaintProperty(id, "text-opacity", tier >= 3 ? 0.75 : tier === 2 ? 0.45 : 0.28);
+          map.setPaintProperty(id, "text-color", "#dbeafe");
+          map.setPaintProperty(id, "text-halo-color", "#08182d");
+          map.setPaintProperty(id, "text-opacity", tier >= 3 ? 0.65 : 0.38);
         }
       } catch {
         // Ignore layers without matching paint properties
@@ -335,14 +337,14 @@ export default function DelhiTacticalMap({
         },
       });
 
-      // 4. Outside-Delhi Dark Midnight Veil (grays/darkens Haryana & UP outside NCT Delhi)
+      // Clean solid midnight ocean outside NCT Delhi
       map.addLayer({
         id: "fp-outside-mask-fill",
         type: "fill",
         source: "fp-outside-mask",
         paint: {
-          "fill-color": "#030914",
-          "fill-opacity": 0.88,
+          "fill-color": "#061120",
+          "fill-opacity": 0.96,
         },
       });
 
@@ -478,36 +480,36 @@ export default function DelhiTacticalMap({
       features:
         detailTier >= 2
           ? incidents
-              .filter((inc) => inc.assignedVolunteer || inc.targetShelterId)
-              .flatMap((inc) => {
-                const inScope = isInJurisdiction(
-                  { zoneId: inc.zoneId, targetShelterId: inc.targetShelterId ?? undefined },
-                  adminUser
-                );
-                if (!inScope) return [];
-                const lines: GeoFeatureCollection["features"] = [];
-                const vol = inc.assignedVolunteer
-                  ? volunteers.find((v) => v.userId === inc.assignedVolunteer?.userId)
-                  : null;
-                const shl = inc.targetShelterId
-                  ? shelters.find((s) => s.shelterId === inc.targetShelterId)
-                  : null;
-                if (vol && shl) {
-                  lines.push({
-                    type: "Feature",
-                    properties: { color: "#fbbf24" },
-                    geometry: { type: "LineString", coordinates: [[shl.lon, shl.lat], [vol.lon, vol.lat]] },
-                  });
-                }
-                if (vol) {
-                  lines.push({
-                    type: "Feature",
-                    properties: { color: "#ef4444" },
-                    geometry: { type: "LineString", coordinates: [[vol.lon, vol.lat], [inc.lon, inc.lat]] },
-                  });
-                }
-                return lines;
-              })
+            .filter((inc) => inc.assignedVolunteer || inc.targetShelterId)
+            .flatMap((inc) => {
+              const inScope = isInJurisdiction(
+                { zoneId: inc.zoneId, targetShelterId: inc.targetShelterId ?? undefined },
+                adminUser
+              );
+              if (!inScope) return [];
+              const lines: GeoFeatureCollection["features"] = [];
+              const vol = inc.assignedVolunteer
+                ? volunteers.find((v) => v.userId === inc.assignedVolunteer?.userId)
+                : null;
+              const shl = inc.targetShelterId
+                ? shelters.find((s) => s.shelterId === inc.targetShelterId)
+                : null;
+              if (vol && shl) {
+                lines.push({
+                  type: "Feature",
+                  properties: { color: "#fbbf24" },
+                  geometry: { type: "LineString", coordinates: [[shl.lon, shl.lat], [vol.lon, vol.lat]] },
+                });
+              }
+              if (vol) {
+                lines.push({
+                  type: "Feature",
+                  properties: { color: "#ef4444" },
+                  geometry: { type: "LineString", coordinates: [[vol.lon, vol.lat], [inc.lon, inc.lat]] },
+                });
+              }
+              return lines;
+            })
           : [],
     };
 
@@ -533,18 +535,7 @@ export default function DelhiTacticalMap({
         inScope && setHoverInfo(`CAMP // ${s.name} · ${s.bedsOpen}/${s.bedsTotal} Beds Open`);
       el.onmouseleave = () => setHoverInfo(null);
       const border = !inScope ? "#334155" : s.type === "CLINIC" ? "#ef4444" : "#fbbf24";
-      el.innerHTML = `
-        <div class="flex items-center gap-1">
-          <div style="border-color:${border}" class="flex h-5 w-5 items-center justify-center rounded border bg-[#04101f]/95 font-mono text-[9px] font-bold text-sky-100">
-            ${s.type === "CLINIC" ? "H+" : s.type === "RELIEF_CAMP" ? "C" : "S"}
-          </div>
-          ${
-            detailTier >= 3 && inScope
-              ? `<span class="rounded bg-[#04101f]/90 px-1 font-mono text-[8.5px] text-amber-300">${s.bedsOpen}B</span>`
-              : ""
-          }
-        </div>
-      `;
+      el.innerHTML = `<div style="border-color:${border};background:rgba(8,24,45,0.85)" class="h-2.5 w-2.5 rotate-45 border"></div>`;
       addMarker(s.lon, s.lat, el);
     }
 
@@ -562,20 +553,12 @@ export default function DelhiTacticalMap({
         inScope && setHoverInfo(`RESPONDER // ${v.name} · ${v.vehicle || v.skills.join(", ")}`);
       el.onmouseleave = () => setHoverInfo(null);
       if (isDriver) {
-        el.innerHTML = `
-          <div class="rounded border ${
-            inScope ? "border-amber-400/90 text-amber-200" : "border-slate-700 text-slate-600"
-          } bg-[#061224]/95 px-1.5 py-0.5 font-mono text-[9px] font-bold shadow">
-            ▲ ${detailTier >= 3 && inScope ? v.name.split(" ")[0] : "DRV"}
-          </div>
-        `;
+        el.innerHTML = `<div class="h-0 w-0 border-x-[4px] border-b-[8px] border-x-transparent ${
+          inScope ? "border-b-amber-300" : "border-b-slate-600"
+        }"></div>`;
       } else {
-        el.innerHTML = `<div class="h-2.5 w-2.5 rotate-45 border ${
-          inScope
-            ? v.available
-              ? "border-sky-200 bg-sky-400"
-              : "border-slate-500 bg-slate-600"
-            : "border-slate-700 bg-slate-800"
+        el.innerHTML = `<div class="h-1.5 w-1.5 rounded-full ${
+          inScope ? (v.available ? "bg-sky-300" : "bg-slate-500") : "bg-slate-700"
         }"></div>`;
       }
       addMarker(v.lon, v.lat, el);
@@ -591,9 +574,8 @@ export default function DelhiTacticalMap({
         el.style.opacity = inScope ? "0.95" : "0.14";
         el.onmouseenter = () => inScope && setHoverInfo(`MEMBER // ${m.name} (${m.age}) · ${m.riskTag}`);
         el.onmouseleave = () => setHoverInfo(null);
-        el.innerHTML = `<div class="h-2.5 w-2.5 rounded-full border border-[#030c18] ${
-          !inScope ? "bg-slate-700" : m.checkinStatus === "OK" ? "bg-sky-300" : "bg-amber-400"
-        }"></div>`;
+        el.innerHTML = `<div class="h-2.5 w-2.5 rounded-full border border-[#030c18] ${!inScope ? "bg-slate-700" : m.checkinStatus === "OK" ? "bg-sky-300" : "bg-amber-400"
+          }"></div>`;
         addMarker(m.lon, m.lat, el);
       }
     }
@@ -619,17 +601,14 @@ export default function DelhiTacticalMap({
       el.onmouseleave = () => setHoverInfo(null);
       el.className = "relative flex items-center justify-center";
       el.innerHTML = `
-        <div style="border-color:${color}" class="${
-          inScope ? "fp-reticle-spin" : ""
-        } flex h-8 w-8 items-center justify-center rounded-full border border-dashed ${
-          isSelected ? "scale-125" : ""
+        <div style="border-color:${color}" class="${inScope ? "fp-reticle-spin" : ""
+        } flex h-8 w-8 items-center justify-center rounded-full border border-dashed ${isSelected ? "scale-125" : ""
         }">
           <div style="background:${color}" class="h-3 w-3 rounded-full shadow-[0_0_12px_${color}]"></div>
         </div>
-        ${
-          detailTier >= 2 && inScope
-            ? `<span style="border-color:${color};color:${color}" class="absolute -top-4 whitespace-nowrap rounded border bg-[#04101f]/95 px-1 font-mono text-[8.5px] font-bold">${inc.type} · ${inc.triage.severityScore}/10</span>`
-            : ""
+        ${detailTier >= 2 && inScope
+          ? `<span style="border-color:${color};color:${color}" class="absolute -top-4 whitespace-nowrap rounded border bg-[#04101f]/95 px-1 font-mono text-[8.5px] font-bold">${inc.type} · ${inc.triage.severityScore}/10</span>`
+          : ""
         }
       `;
       if (inScope) el.onclick = () => onSelectIncident(inc);
@@ -694,9 +673,9 @@ export default function DelhiTacticalMap({
       {/* Bottom-Center Clean Legend */}
       <div className="pointer-events-none fixed bottom-3 left-1/2 z-10 flex -translate-x-1/2 items-center gap-4 rounded-full border border-sky-400/20 bg-[#041020]/85 px-4 py-1 font-mono text-[9.5px] text-sky-200/80 backdrop-blur-md">
         <span className="text-red-400">◎ SOS</span>
-        <span className="text-amber-300">━ GOLD HWY / ▲ DRV</span>
-        <span className="text-sky-300">━ BLUE GRID / ◆ VOL</span>
-        <span className="text-amber-200">S/C/H+ CAMP</span>
+        <span className="text-amber-300">▲ DRIVER</span>
+        <span className="text-sky-300">● VOL / MEM</span>
+        <span className="text-amber-200">◆ CAMP / CLINIC</span>
       </div>
     </div>
   );

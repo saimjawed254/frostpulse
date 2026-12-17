@@ -39,12 +39,24 @@ export default function UserLiveMap({
     map.on("load", () => {
       for (const layer of map.getStyle()?.layers || []) {
         try {
-          if (layer.type === "background") map.setPaintProperty(layer.id, "background-color", "#051122");
-          else if (layer.id.includes("water") && layer.type === "fill") map.setPaintProperty(layer.id, "fill-color", "#030c18");
-          else if (layer.type === "line" && (layer.id.includes("road") || layer.id.includes("bridge"))) {
-            const gold = layer.id.includes("motorway") || layer.id.includes("trunk") || layer.id.includes("primary");
-            map.setPaintProperty(layer.id, "line-color", gold ? "#f59e0b" : "#38bdf8");
-            map.setPaintProperty(layer.id, "line-opacity", gold ? 0.85 : 0.35);
+          if (
+            layer.id.includes("shield") ||
+            layer.id.includes("highway-name") ||
+            layer.id.includes("poi") ||
+            layer.id.includes("casing")
+          ) {
+            map.setLayoutProperty(layer.id, "visibility", "none");
+          } else if (layer.type === "background") {
+            map.setPaintProperty(layer.id, "background-color", "#0f2947");
+          } else if (layer.id.includes("water") && layer.type === "fill") {
+            map.setPaintProperty(layer.id, "fill-color", "#08182d");
+          } else if (layer.type === "fill" && layer.id.includes("building")) {
+            map.setPaintProperty(layer.id, "fill-color", "#1b4470");
+            map.setPaintProperty(layer.id, "fill-opacity", 0.6);
+          } else if (layer.type === "line" && (layer.id.includes("road") || layer.id.includes("bridge"))) {
+            const major = layer.id.includes("motorway") || layer.id.includes("trunk") || layer.id.includes("primary");
+            map.setPaintProperty(layer.id, "line-color", major ? "#dbeafe" : "#60a5fa");
+            map.setPaintProperty(layer.id, "line-opacity", major ? 0.85 : 0.45);
           }
         } catch {
           // ignore
