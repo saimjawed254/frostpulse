@@ -1,31 +1,54 @@
 # FrostPulse — System Architecture, API Specification & Execution Blueprint
 
 > **Event:** AWS Winter Hacks (December 17–20)  
-> **Project:** Hyperlocal AWS-powered winter cold-wave protection, proactive senior check-in, and sub-minute radius-based emergency rescue platform.  
+> **Tagline:** Hyperlocal AWS-powered winter emergency and cold-wave response platform that proactively protects vulnerable seniors before sudden temperature plunges hit and coordinates sub-minute, radius-based rescue during live emergencies.  
 > **Team:** **Saim** (Frontend & Command Center UI) · **Varun** (Data Layer, Weather Shield, Bedrock AI & Polly Voice) · **Yash** (Auth, API Gateway, Step Functions & Geo-Dispatch)  
 > **Infrastructure Policy:** Cloud-native serverless AWS within a strict **\$1.00 budget guard** (Always Free services + minimal pay-as-you-go/credits, zero VPC/NAT Gateways).
 
 ---
 
-## 1. Product Overview & User Roles
+## 1. Introduction, Problem Statement & Scope Decisions
 
-City-wide weather forecasts miss hyperlocal cold pockets and sharp afternoon-to-night temperature drops ($\Delta T \ge 10^\circ\text{C}$) that trigger winter strokes, cardiac events, blood-pressure spikes, and hypothermia among elderly residents living alone and unhoused citizens.
+### What FrostPulse Does
+Every winter across North India, sudden afternoon-to-night temperature drops ($\Delta T \ge 10^\circ\text{C}$), localized cold pockets, and dense fog (`visibility <= 200m`) drive sharp spikes in winter strokes, heart attacks, blood-pressure crises, and hypothermia deaths. City-wide weather forecasts report a single city average—missing micro-zone cold waves—while elderly residents living alone and unhoused citizens lack a fast, low-friction way to locate open night shelters (`Rain Baseras`) or summon immediate help within walking distance.
 
-FrostPulse runs as **one mobile-first Next.js Progressive Web App (PWA)** backed by a serverless AWS architecture serving two role groups:
+**FrostPulse** bridges this gap with a **preventive + reactive civic rescue platform** running on serverless AWS:
+* **Before emergencies happen:** Monitors mohalla/ward-level temperature deltas and fog visibility every 15 minutes, triggering automated Hindi/English voice & app check-ins for registered high-risk seniors to ensure medication adherence and warm shelter readiness.
+* **During live emergencies:** Turns a single red SOS tap into an **Amazon Bedrock** clinical triage decision, an **Amazon Polly** Hindi/English voice call routed via **AWS Step Functions** to registered volunteers within `0–500m`, and an automated `500m–2km` community + NGO broadcast if unanswered—while giving dispatchers a live dark-mode GIS Command Center.
+
+### Target Beneficiaries & Operators
+* **Elderly & High-Risk Citizens:** Seniors living alone managing chronic cardiovascular, blood-pressure, or mobility conditions who need proactive check-ins and 1-tap SOS access.
+* **Unhoused Individuals:** Assisted via bystanders and outreach volunteers who can pin exact locations, flag blanket/medical needs, and locate open night shelters with live bed availability.
+* **Community Volunteers:** Nearby residents who toggle on responder duty to act as sub-minute first responders or pharmacy/blanket runners.
+* **NGO & Municipal Relief Teams:** Dispatch coordinators monitoring city wards, dense fog corridors, shelter inventory, and active incidents from a central command dashboard.
+
+### System Roles & Unified Mobile Model
+FrostPulse runs as **one mobile-first Next.js Progressive Web App (PWA)** backed by **Amazon Cognito** with two role groups:
 
 1. **`admin` — NGO & Municipal Command Center (Desktop Web):**
-   * Monitors ward/mohalla-level cold-wave heatmaps, dense fog visibility warnings, night shelter capacity, senior check-in alerts, and live SOS incidents.
+   * Monitors ward-level cold-wave heatmaps, dense fog route warnings, night shelter capacity, senior check-in alerts, and live SOS incidents.
    * Assigns nearest responders and tracks rescue lifecycle (`DISPATCHED -> EN_ROUTE -> RESOLVED`).
 2. **`member` — Unified Mobile Citizen & Volunteer Responder (Mobile PWA):**
    * Every mobile user holds one unified account with a live **`Responder Duty: ON / OFF`** switch.
-   * **When Duty is OFF (Citizen / Senior / Bystander mode):** One-tap Red SOS panic button, bilingual Hindi/English audio reassurance, nearby night shelters & 24x7 medical clinics map, senior medication check-in responses, and unhoused person pin-drop reporting.
-   * **When Duty is ON (Active Community Volunteer mode):** Receives hyperlocal `0–500m` in-app AI voice call alerts and `500m–2km` broadcast alerts, listens to the Hindi/English clinical triage brief, views first-aid checklists and fog warnings, accepts dispatches, and opens 1-tap navigation to the incident and nearest shelter.
+   * **Duty OFF (Citizen / Senior / Bystander mode):** One-tap Red SOS panic button, bilingual Hindi/English audio reassurance, nearby night shelters & 24x7 medical clinics map, senior medication check-in responses, and unhoused person pin-drop reporting.
+   * **Duty ON (Active Community Volunteer mode):** Receives hyperlocal `0–500m` in-app AI voice call alerts and `500m–2km` broadcast alerts, listens to the Hindi/English clinical triage brief, views first-aid checklists and fog warnings, accepts dispatches, and opens 1-tap Google Maps navigation to the incident and nearest shelter.
    * **Self-Dispatch Protection:** When a member triggers an SOS, the dispatch engine automatically excludes their own `userId` from volunteer matching.
 
-For live judging without sign-up friction, the app keeps **Amazon Cognito** authentication active while providing a **Judge Quick-Switch Bar** that authenticates seamlessly into three pre-seeded Cognito demo sessions:
+For live judging without sign-up friction, **Amazon Cognito** stays active behind a **Judge Quick-Switch Bar** that signs into three pre-seeded demo sessions:
 * **NGO Admin** (`admin@frostpulse.in` — `admin`)
 * **Senior Citizen — Duty OFF** (`ramesh.senior@frostpulse.in` — `member`)
 * **Volunteer Paramedic — Duty ON** (`aarav.vol@frostpulse.in` — `member`)
+
+### Key Architecture & Scope Decisions
+
+| Area | Decision | Engineering Rationale |
+| :--- | :--- | :--- |
+| **App Format** | Mobile-First Next.js PWA on AWS Amplify | Single codebase serves desktop Command Center and mobile Citizen/Volunteer views over HTTPS with browser GPS and zero APK install. |
+| **Voice Alerts** | Bedrock + Polly (`Kajal`) + In-App WebSocket Call | Delivers conversational Hindi/English triage right inside the PWA like a WhatsApp call at \$0—avoiding India TRAI DLT SMS blocks and Twilio trial/DND failures. |
+| **Geo-Matching** | Cloud Haversine Radius (`0–500m` / `500m–2km`) | Works universally across any browser/phone without Bluetooth mesh background OS kills or prior peer pairing. |
+| **Compute & Orchestration** | Lambda (`arm64`, No VPC) + Step Functions | Instant scaling inside Always Free limits with a live visual AWS execution graph and zero NAT Gateway charges. |
+| **Routing & Transport** | Dispatch Queue + Google Maps Deep Links | Avoids closed ride-hailing APIs while giving responders 1-tap turn-by-turn navigation with fog-visibility warnings. |
+| **Domain Focus** | Urban Cold-Wave Rescue + Light Fog Risk Badges | Keeps the product cohesive by folding fog visibility directly into dispatch safety instead of diluting scope with unrelated agricultural features. |
 
 ---
 
