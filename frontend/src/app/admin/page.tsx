@@ -4,8 +4,18 @@ import Link from "next/link";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import DelhiTacticalMap, { type MapActions } from "@/components/DelhiTacticalMap";
 import LiveThermalThread from "@/components/LiveThermalThread";
+import ServicesLogModal from "@/components/ServicesLogModal";
+import ShelterCapacityModal from "@/components/ShelterCapacityModal";
 import ThermalDropTree from "@/components/ThermalDropTree";
 import { api, DEMO_AUTH, LIVE_ENDPOINTS, loadStoredUser } from "@/lib/apiClient";
+import {
+  lowPolyClinicSvg,
+  lowPolyShelterSvg,
+  lowPolySosGemSvg,
+  lowPolyUnhousedSvg,
+  lowPolyVanSvg,
+  lowPolyVolunteerSvg,
+} from "@/lib/lowPolyMarkers";
 import SignOutButton from "@/components/SignOutButton";
 import { speakBrief, speakRemoteBrief } from "@/lib/voicePlayer";
 import type { WeatherGridPoint } from "@/lib/weatherApi";
@@ -41,20 +51,19 @@ export default function AdminCommandCenterPage() {
   const [broadcasts, setBroadcasts] = useState<BroadcastAlert[]>([]);
 
   const [selectedIncidentId, setSelectedIncidentId] = useState<string | null>(null);
+  const [expandedWarningId, setExpandedWarningId] = useState<string | null>(null);
   const [nearestVols, setNearestVols] = useState<NearestVolunteer[]>([]);
   const [nearestShelters, setNearestShelters] = useState<Shelter[]>([]);
   const [focusCoords, setFocusCoords] = useState<{ lat: number; lon: number; zoom: number } | null>(null);
 
   const [activeNav, setActiveNav] = useState<NavSection>("LIVE");
   const [searchQuery, setSearchQuery] = useState<string>("");
-  const [showHeatmap, setShowHeatmap] = useState<boolean>(true);
   const [showTreeModal, setShowTreeModal] = useState<boolean>(false);
   const [showServicesModal, setShowServicesModal] = useState<boolean>(false);
   const [showSheltersModal, setShowSheltersModal] = useState<boolean>(false);
   const [showCheckinsModal, setShowCheckinsModal] = useState<boolean>(false);
   const [showSimModal, setShowSimModal] = useState<boolean>(false);
   const [expandedAlertTab, setExpandedAlertTab] = useState<"INCIDENTS" | "ADVISORIES">("INCIDENTS");
-  const [servicesFilter, setServicesFilter] = useState<"ALL" | "ONGOING" | "COMPLETED">("ALL");
 
   const [simZoneId, setSimZoneId] = useState<string>("zone_jahangirpuri");
   const [advMessage, setAdvMessage] = useState<string>("");
@@ -94,6 +103,7 @@ export default function AdminCommandCenterPage() {
     } else if (activeOnly.length > 0) {
       const first = activeOnly[0];
       setSelectedIncidentId(first.incidentId);
+      setExpandedWarningId(first.incidentId);
       const near = await api.incidents.nearest(first.incidentId);
       setNearestVols(near.volunteers);
       setNearestShelters(near.shelters);
@@ -124,8 +134,11 @@ export default function AdminCommandCenterPage() {
     );
   }, [adminUser, refreshAll]);
 
-  const selectIncident = useCallback(async (inc: Incident) => {
+  const selectIncident = useCallback(async (inc: Incident, toggleDropdown = false) => {
     setSelectedIncidentId(inc.incidentId);
+    setExpandedWarningId((prev) =>
+      toggleDropdown && prev === inc.incidentId ? null : inc.incidentId
+    );
     setFocusCoords({ lat: inc.lat, lon: inc.lon, zoom: 13.2 });
     const near = await api.incidents.nearest(inc.incidentId);
     setNearestVols(near.volunteers);
@@ -349,6 +362,43 @@ export default function AdminCommandCenterPage() {
     );
   }, [activeIncidents, adminUser]);
 
+  // Separate Tier-1 SOS Emergencies from Tier-2 UNHOUSED Volunteer Outreach Notices
+  const urgentSosCalls = useMemo(
+    () => scopedActiveIncidents.filter((inc) => inc.type !== "UNHOUSED"),
+    [scopedActiveIncidents]
+  );
+  const unhousedNotices = useMemo(
+    () => scopedActiveIncidents.filter((inc) => inc.type === "UNHOUSED"),
+    [scopedActiveIncidents]
+  );
+
+  // Ranked Priority Queue: ONLY Urgent SOS & Med-Check calls elevate to the Live Emergency Carousel
+  const prioritizedEmergencies = useMemo(() => {
+    return [...urgentSosCalls].sort((a, b) => {
+      const unA = a.assignedVolunteer ? 1 : 0;
+      const unB = b.assignedVolunteer ? 1 : 0;
+      if (unA !== unB) return unA - unB;
+      if (b.triage.severityScore !== a.triage.severityScore) {
+        return b.triage.severityScore - a.triage.severityScore;
+      }
+      return b.createdAt.localeCompare(a.createdAt);
+    });
+  }, [urgentSosCalls]);
+
+  const activeEmergency =
+    selectedIncident && selectedIncident.type !== "UNHOUSED"
+      ? selectedIncident
+      : prioritizedEmergencies[0] ?? null;
+  const emergencyIdx = activeEmergency
+    ? Math.max(0, prioritizedEmergencies.findIndex((i) => i.incidentId === activeEmergency.incidentId))
+    : 0;
+  const emergencyZoneWeather = activeEmergency
+    ? zones.find((z) => z.zoneId === activeEmergency.zoneId) ?? null
+    : null;
+  const nextUnassigned = prioritizedEmergencies.find(
+    (i) => !i.assignedVolunteer && i.incidentId !== activeEmergency?.incidentId
+  );
+
   const serviceOps = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
     return allIncidents
@@ -377,15 +427,12 @@ export default function AdminCommandCenterPage() {
   const trustedContactAlerted = checkins.filter((c) => c.status === "PENDING").length;
 
   const readyResponders = volunteers.filter((v) => v.available).length;
-  const unassignedSos = activeIncidents.filter(
+  const unassignedSos = urgentSosCalls.filter(
     (i) => !i.assignedVolunteer && i.status !== "RESOLVED"
   ).length;
 
   const coldestZone = sortedZones[0] ?? null;
   const minFogM = zones.length ? Math.min(...zones.map((z) => z.visibilityM)) : 1200;
-  const selectedZoneWeather = selectedIncident
-    ? zones.find((z) => z.zoneId === selectedIncident.zoneId) ?? null
-    : null;
 
   const totalOpenBeds = shelters.reduce((acc, s) => acc + s.bedsOpen, 0);
   const totalBedsCap = shelters.reduce((acc, s) => acc + s.bedsTotal, 0);
@@ -449,7 +496,6 @@ export default function AdminCommandCenterPage() {
           incidents={activeIncidents}
           selectedIncidentId={selectedIncidentId}
           focusCoords={focusCoords}
-          showHeatmap={showHeatmap}
           mapActionsRef={mapActionsRef}
           onSelectIncident={selectIncident}
           onSelectZone={(z) => setFocusCoords({ lat: z.lat, lon: z.lon, zoom: 12.6 })}
@@ -778,14 +824,14 @@ export default function AdminCommandCenterPage() {
             {/* UPPER ROW: Open Center Map Stage + Card 2 (Warning) */}
             <div className="flex min-h-0 flex-1 items-start justify-between gap-5 pt-1">
               <div className="flex h-full min-w-0 flex-1 flex-col justify-between pb-1">
-                {/* Floating Title & Glass Filter Pills */}
-                <div className="pointer-events-auto pl-2">
-                  <h1 className="text-[28px] leading-tight font-light tracking-tight text-white/95 xl:text-[32px]">
+                {/* Floating Title & Compact Scope Pill (pointer-events-none wrapper keeps surrounding open map 100% interactive) */}
+                <div className="pointer-events-none pl-2">
+                  <h1 className="w-fit text-[28px] leading-tight font-light tracking-tight text-white/95 xl:text-[32px]">
                     Cold-Wave Command
                   </h1>
 
                   <div className="mt-2.5 flex flex-wrap items-center gap-2">
-                    <div className="fp-glass flex items-center gap-2 rounded-xl px-3 py-1.5">
+                    <div className="fp-glass pointer-events-auto flex w-fit items-center gap-2 rounded-xl px-3 py-1.5">
                       <span className="h-1.5 w-1.5 rounded-full bg-sky-400" />
                       <select
                         disabled={!DEMO_AUTH || !adminUser.isJudgeDemo}
@@ -809,110 +855,242 @@ export default function AdminCommandCenterPage() {
                       </select>
                     </div>
 
-                    <button
-                      type="button"
-                      onClick={() => setShowHeatmap((v) => !v)}
-                      className="fp-glass flex items-center gap-2 rounded-xl px-3 py-1.5 text-xs font-normal text-sky-100 hover:bg-white/10"
-                    >
-                      <span className={`h-1.5 w-1.5 rounded-full ${showHeatmap ? "bg-emerald-400" : "bg-slate-500"}`} />
-                      Thermal Grid: {showHeatmap ? "On" : "Off"}
-                    </button>
-
                     {actionToast && (
-                      <div className="fp-glass rounded-xl px-3 py-1.5 text-xs font-light text-sky-100/90">
+                      <div className="fp-glass pointer-events-auto w-fit rounded-xl px-3 py-1.5 text-xs font-light text-sky-100/90">
                         {actionToast}
                       </div>
                     )}
                   </div>
                 </div>
 
-                {/* Selected Incident ISO-3864 Crimson Emergency HUD Card + Map Zoom Controls */}
+                {/* Priority Emergency Queue Carousel (ISO-3864 Crimson HUD Card) + Map Zoom Controls */}
                 <div className="flex flex-col items-start gap-3 pl-2">
-                  {selectedIncident && (
-                    <div className="fp-glass-emergency pointer-events-auto w-[275px] rounded-2xl p-3.5">
-                      <div className="flex items-center justify-between text-[10px]">
+                  {activeEmergency && (
+                    <div className="fp-glass-emergency pointer-events-auto w-[286px] rounded-2xl p-3.5">
+                      <div className="flex items-center justify-between gap-2 text-[10px]">
                         <span className="inline-flex items-center gap-1.5 rounded-full bg-red-500/25 px-2 py-0.5 font-medium text-red-100">
                           <span className="h-1.5 w-1.5 animate-ping rounded-full bg-[#ff3b30]" />
                           LIVE EMERGENCY
                         </span>
-                        <span className="font-light text-red-100/80">
-                          Vis {selectedZoneWeather?.visibilityM ?? 650}m
+
+                        {prioritizedEmergencies.length > 1 ? (
+                          <div className="flex items-center gap-1 rounded-full bg-black/25 px-1.5 py-0.5 text-[10px] text-white/90">
+                            <button
+                              type="button"
+                              onClick={() => {
+                                const prev =
+                                  prioritizedEmergencies[
+                                    (emergencyIdx - 1 + prioritizedEmergencies.length) %
+                                      prioritizedEmergencies.length
+                                  ];
+                                if (prev) selectIncident(prev);
+                              }}
+                              title="Previous Emergency"
+                              className="px-1 text-white/70 hover:text-white"
+                            >
+                              ‹
+                            </button>
+                            <span className="font-light">
+                              {emergencyIdx + 1}/{prioritizedEmergencies.length}
+                            </span>
+                            <button
+                              type="button"
+                              onClick={() => {
+                                const next =
+                                  prioritizedEmergencies[
+                                    (emergencyIdx + 1) % prioritizedEmergencies.length
+                                  ];
+                                if (next) selectIncident(next);
+                              }}
+                              title="Next Emergency"
+                              className="px-1 text-white/70 hover:text-white"
+                            >
+                              ›
+                            </button>
+                          </div>
+                        ) : (
+                          <span className="font-light text-red-100/80">
+                            Vis {emergencyZoneWeather?.visibilityM ?? 650}m
+                          </span>
+                        )}
+                      </div>
+
+                      <p className="mt-1.5 truncate text-[13px] font-medium text-white">
+                        {activeEmergency.reporterName} · {activeEmergency.zoneName}
+                      </p>
+                      <div className="mt-0.5 flex items-center justify-between text-[11px] font-light text-red-200">
+                        <span className="truncate">
+                          {activeEmergency.stepFunction?.stage ?? activeEmergency.status}
+                        </span>
+                        <span className="shrink-0 text-red-100/75">
+                          Sev {activeEmergency.triage.severityScore}/10 · Vis{" "}
+                          {emergencyZoneWeather?.visibilityM ?? 650}m
                         </span>
                       </div>
-                      <p className="mt-1.5 truncate text-[13px] font-medium text-white">
-                        {selectedIncident.reporterName} · {selectedIncident.zoneName}
-                      </p>
-                      <p className="mt-0.5 text-[11px] font-light text-red-200">
-                        Step Functions: {selectedIncident.stepFunction?.stage ?? selectedIncident.status}
-                      </p>
+
                       <div className="mt-2.5 flex items-center gap-1.5">
                         <button
                           type="button"
                           onClick={() =>
                             LIVE_ENDPOINTS.voice
                               ? speakRemoteBrief(
-                                  () => api.voice.incident(selectedIncident.incidentId, "en"),
-                                  selectedIncident.triage.englishVoiceScript,
+                                  () => api.voice.incident(activeEmergency.incidentId, "en"),
+                                  activeEmergency.triage.englishVoiceScript,
                                   "en"
                                 )
                               : speakBrief(
-                                  selectedIncident.triage.englishVoiceScript,
+                                  activeEmergency.triage.englishVoiceScript,
                                   "en",
-                                  selectedIncident.audioUrl
+                                  activeEmergency.audioUrl
                                 )
                           }
                           className="flex-1 rounded-xl bg-[#ef4444] py-1.5 text-[11px] font-medium text-white shadow-sm transition hover:bg-[#f87171]"
                         >
                           ▶ AI Triage Call
                         </button>
-                        <button
-                          type="button"
-                          onClick={() =>
-                            setFocusCoords({
-                              lat: selectedIncident.lat,
-                              lon: selectedIncident.lon,
-                              zoom: 13.8,
-                            })
-                          }
-                          className="rounded-xl bg-white/10 px-2.5 py-1.5 text-[11px] text-white/90 hover:bg-white/20"
-                        >
-                          Locate
-                        </button>
+                        {nextUnassigned ? (
+                          <button
+                            type="button"
+                            onClick={() => selectIncident(nextUnassigned)}
+                            title="Jump to next unassigned emergency"
+                            className="rounded-xl bg-amber-400/20 px-2.5 py-1.5 text-[11px] font-normal text-amber-100 hover:bg-amber-400/35"
+                          >
+                            Next SOS →
+                          </button>
+                        ) : (
+                          <button
+                            type="button"
+                            onClick={() =>
+                              setFocusCoords({
+                                lat: activeEmergency.lat,
+                                lon: activeEmergency.lon,
+                                zoom: 13.8,
+                              })
+                            }
+                            className="rounded-xl bg-white/10 px-2.5 py-1.5 text-[11px] text-white/90 hover:bg-white/20"
+                          >
+                            Locate
+                          </button>
+                        )}
                       </div>
+
+                      {/* Multi-emergency indicator dots */}
+                      {prioritizedEmergencies.length > 1 && (
+                        <div className="mt-2 flex items-center gap-1">
+                          {prioritizedEmergencies.slice(0, 8).map((item) => {
+                            const active = item.incidentId === activeEmergency.incidentId;
+                            return (
+                              <button
+                                key={item.incidentId}
+                                type="button"
+                                onClick={() => selectIncident(item)}
+                                title={`${item.reporterName} (${item.zoneName})`}
+                                className={`h-1 rounded-full transition-all ${
+                                  active
+                                    ? "w-4 bg-white"
+                                    : !item.assignedVolunteer
+                                      ? "w-1.5 bg-[#ff3b30]/80 hover:bg-red-300"
+                                      : "w-1.5 bg-white/30 hover:bg-white/60"
+                                }`}
+                              />
+                            );
+                          })}
+                        </div>
+                      )}
                     </div>
                   )}
 
-                  <div className="pointer-events-auto flex items-center gap-1.5">
-                    <button
-                      type="button"
-                      onClick={() => mapActionsRef.current?.zoomIn()}
-                      title="Zoom In"
-                      className="fp-glass flex h-8 w-8 items-center justify-center rounded-xl text-sm font-light text-white hover:bg-white/15"
-                    >
-                      +
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => mapActionsRef.current?.reset()}
-                      title="Recenter Delhi"
-                      className="fp-glass flex h-8 w-8 items-center justify-center rounded-xl text-xs text-sky-100 hover:bg-white/15"
-                    >
-                      ◎
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => mapActionsRef.current?.zoomOut()}
-                      title="Zoom Out"
-                      className="fp-glass flex h-8 w-8 items-center justify-center rounded-xl text-sm font-light text-white hover:bg-white/15"
-                    >
-                      −
-                    </button>
+                  <div className="pointer-events-auto flex flex-wrap items-center gap-2">
+                    <div className="flex items-center gap-1.5">
+                      <button
+                        type="button"
+                        onClick={() => mapActionsRef.current?.zoomIn()}
+                        title="Zoom In"
+                        className="fp-glass flex h-8 w-8 items-center justify-center rounded-xl text-sm font-light text-white hover:bg-white/15"
+                      >
+                        +
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => mapActionsRef.current?.reset()}
+                        title="Recenter Delhi"
+                        className="fp-glass flex h-8 w-8 items-center justify-center rounded-xl text-xs text-sky-100 hover:bg-white/15"
+                      >
+                        ◎
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => mapActionsRef.current?.zoomOut()}
+                        title="Zoom Out"
+                        className="fp-glass flex h-8 w-8 items-center justify-center rounded-xl text-sm font-light text-white hover:bg-white/15"
+                      >
+                        −
+                      </button>
+                    </div>
+
+                    {/* Intuitive Low-Poly 3D Map Legend + Glacial Cold Scale */}
+                    <div className="fp-glass hidden items-center gap-2.5 rounded-xl px-2.5 py-1 text-[10.5px] font-light text-white/85 lg:flex">
+                      <span className="flex items-center gap-1" title="Urgent SOS Call (Pulsing Red Beacon)">
+                        <span
+                          className="inline-flex scale-[0.72]"
+                          dangerouslySetInnerHTML={{ __html: lowPolySosGemSvg(true) }}
+                        />
+                        SOS
+                      </span>
+                      <span className="flex items-center gap-1" title="Unhoused Person Outreach Notice">
+                        <span
+                          className="inline-flex scale-[0.78]"
+                          dangerouslySetInnerHTML={{ __html: lowPolyUnhousedSvg(true) }}
+                        />
+                        Unhoused
+                      </span>
+                      <span className="flex items-center gap-1" title="Relief Rescue Van (Orange)">
+                        <span
+                          className="inline-flex scale-[0.72]"
+                          dangerouslySetInnerHTML={{ __html: lowPolyVanSvg(true, false) }}
+                        />
+                        Driver
+                      </span>
+                      <span className="flex items-center gap-1" title="Community Volunteer (Magenta)">
+                        <span
+                          className="inline-flex scale-[0.85]"
+                          dangerouslySetInnerHTML={{ __html: lowPolyVolunteerSvg(true) }}
+                        />
+                        Vol
+                      </span>
+                      <span className="flex items-center gap-1" title="Night Shelter (Emerald Cabin)">
+                        <span
+                          className="inline-flex scale-[0.72]"
+                          dangerouslySetInnerHTML={{ __html: lowPolyShelterSvg(true) }}
+                        />
+                        Shelter
+                      </span>
+                      <span className="flex items-center gap-1" title="24×7 Clinic (White Medical Cross)">
+                        <span
+                          className="inline-flex scale-[0.72]"
+                          dangerouslySetInnerHTML={{ __html: lowPolyClinicSvg(true) }}
+                        />
+                        Clinic
+                      </span>
+                      <span className="h-3 w-[1px] bg-white/15" />
+                      <span className="flex items-center gap-1.5 text-[10px] text-white/65">
+                        Mild
+                        <span
+                          style={{
+                            background:
+                              "linear-gradient(90deg, #0f2947 0%, #0284c7 40%, #38bdf8 72%, #e0f2fe 100%)",
+                          }}
+                          className="h-1.5 w-11 rounded-full"
+                        />
+                        <span className="text-sky-100">Freeze</span>
+                      </span>
+                    </div>
                   </div>
                 </div>
               </div>
 
-              {/* CARD 2: BORDERLESS TOP-RIGHT WARNING / REQUESTS PANEL */}
-              <div className="fp-glass-warn pointer-events-auto flex max-h-[305px] w-[285px] shrink-0 flex-col overflow-hidden rounded-[22px] p-3.5 xl:max-h-[345px] xl:w-[305px]">
+              {/* CARD 2: BORDERLESS TOP-RIGHT WARNING / REQUESTS PANEL (Dual independent scroll blocks) */}
+              <div className="fp-glass-warn pointer-events-auto flex max-h-[325px] w-[285px] shrink-0 flex-col overflow-hidden rounded-[22px] p-3.5 xl:max-h-[365px] xl:w-[305px]">
                 <div className="flex shrink-0 items-center justify-between pb-2">
                   <button
                     type="button"
@@ -924,7 +1102,7 @@ export default function AdminCommandCenterPage() {
                     <span>Warning</span>
                     <span className="text-xs font-light text-white/45">
                       {expandedAlertTab === "INCIDENTS"
-                        ? `· SOS (${scopedActiveIncidents.length})`
+                        ? `· SOS (${urgentSosCalls.length})`
                         : `· Advisories (${broadcasts.length})`}
                     </span>
                   </button>
@@ -941,107 +1119,161 @@ export default function AdminCommandCenterPage() {
                 </div>
 
                 {expandedAlertTab === "INCIDENTS" ? (
-                  <div className="fp-scroll flex min-h-0 flex-1 flex-col gap-2 overflow-y-auto">
-                    <div className="flex items-center gap-1.5 px-0.5 text-[11px] font-light text-white/60">
-                      <span className="h-1.5 w-1.5 rounded-full bg-red-400/80" />
-                      <span>Active Requests ({activeIncidents.length} live)</span>
+                  <div className="flex min-h-0 flex-1 flex-col gap-2.5 overflow-hidden">
+                    {/* Block 1: Tier-1 Active SOS Calls (independent scroll) */}
+                    <div className="flex min-h-0 flex-1 flex-col overflow-hidden">
+                      <div className="mb-1.5 flex shrink-0 items-center gap-1.5 px-0.5 text-[11px] font-light text-white/60">
+                        <span className="h-1.5 w-1.5 rounded-full bg-red-400/80" />
+                        <span>Active SOS Calls ({urgentSosCalls.length} urgent)</span>
+                      </div>
+
+                      <div className="fp-scroll min-h-0 flex-1 space-y-2 overflow-y-auto">
+                        {urgentSosCalls.map((inc) => {
+                          const inScope = isInJurisdiction(
+                            { zoneId: inc.zoneId, targetShelterId: inc.targetShelterId ?? undefined },
+                            adminUser
+                          );
+                          const isSel = inc.incidentId === expandedWarningId;
+                          const guard = canAssignIncident(inc);
+                          return (
+                            <div
+                              key={inc.incidentId}
+                              onClick={() => inScope && selectIncident(inc, true)}
+                              className={`rounded-2xl p-3 transition ${
+                                !inScope
+                                  ? "fp-subcard opacity-35"
+                                  : isSel
+                                    ? "fp-subcard-warn cursor-pointer"
+                                    : "fp-subcard cursor-pointer hover:bg-white/[0.08]"
+                              }`}
+                            >
+                              <div className="flex items-start justify-between gap-2">
+                                <div className="flex min-w-0 items-center gap-2">
+                                  <span className="flex h-4 w-4 shrink-0 items-center justify-center rounded-full bg-red-500 text-[9px] font-semibold text-white">
+                                    {inc.triage.severityScore}
+                                  </span>
+                                  <span className="truncate text-[12.5px] font-normal text-white/95">
+                                    {inc.reporterName}
+                                  </span>
+                                </div>
+                                <span className="shrink-0 text-[10px] font-light text-white/45">
+                                  {isSel ? "⌃" : "⌄"}
+                                </span>
+                              </div>
+
+                              <p className="mt-0.5 pl-6 text-[10.5px] font-light text-white/50">
+                                {inc.zoneName} · {inc.type}
+                              </p>
+
+                              {isSel && inScope && (
+                                <div className="mt-2.5 space-y-2 pl-2">
+                                  <div className="border-l border-white/20 pl-2.5">
+                                    <p className="text-[11px] font-normal text-white/85">
+                                      Bedrock Triage ({inc.triage.severityScore}/10)
+                                    </p>
+                                    <p className="text-[10.5px] font-light leading-snug text-white/55">
+                                      {inc.triage.rationale}
+                                    </p>
+                                  </div>
+
+                                  <div className="border-l border-white/20 pl-2.5">
+                                    <p className="text-[11px] font-normal text-white/80">Recommend</p>
+                                    <p className="text-[10.5px] font-light text-white/55">
+                                      {guard.allowed && nearestVols[0]
+                                        ? `Dispatch ${nearestVols[0].name} (${nearestVols[0].distanceM}m away)`
+                                        : guard.reason}
+                                    </p>
+                                  </div>
+
+                                  {guard.allowed && nearestVols[0] && (
+                                    <button
+                                      type="button"
+                                      disabled={busy}
+                                      onClick={(e) => {
+                                        e.stopPropagation();
+                                        handleAssign(nearestVols[0]);
+                                      }}
+                                      className="w-full rounded-xl bg-emerald-400/90 py-1.5 text-[11px] font-medium text-slate-950 transition hover:bg-emerald-300"
+                                    >
+                                      Dispatch {nearestVols[0].name}
+                                    </button>
+                                  )}
+
+                                  {adminUser.adminTier === "WARD" &&
+                                    inc.zoneId === adminUser.scopeId &&
+                                    !inc.hqBackupRequested && (
+                                      <button
+                                        type="button"
+                                        disabled={busy}
+                                        onClick={(e) => {
+                                          e.stopPropagation();
+                                          handleRequestBackup(inc.incidentId, inc.zoneName);
+                                        }}
+                                        className="w-full rounded-xl bg-amber-400/15 py-1.5 text-[11px] font-normal text-amber-200 hover:bg-amber-400/25"
+                                      >
+                                        Request HQ Backup
+                                      </button>
+                                    )}
+                                </div>
+                              )}
+                            </div>
+                          );
+                        })}
+                      </div>
                     </div>
 
-                    {activeIncidents.map((inc) => {
-                      const inScope = isInJurisdiction(
-                        { zoneId: inc.zoneId, targetShelterId: inc.targetShelterId ?? undefined },
-                        adminUser
-                      );
-                      const isSel = inc.incidentId === selectedIncidentId;
-                      const guard = canAssignIncident(inc);
-                      return (
-                        <div
-                          key={inc.incidentId}
-                          onClick={() => inScope && selectIncident(inc)}
-                          className={`rounded-2xl p-3 transition ${
-                            !inScope
-                              ? "fp-subcard opacity-35"
-                              : isSel
-                                ? "fp-subcard-warn cursor-pointer"
-                                : "fp-subcard cursor-pointer hover:bg-white/[0.08]"
-                          }`}
-                        >
-                          <div className="flex items-start justify-between gap-2">
-                            <div className="flex min-w-0 items-center gap-2">
-                              <span
-                                className={`flex h-4 w-4 shrink-0 items-center justify-center rounded-full text-[9px] font-semibold text-white ${
-                                  inc.type === "UNHOUSED" ? "bg-amber-500" : "bg-red-500"
+                    {/* Block 2: Dedicated Tier-2 Unhoused Outreach Block (always visible at bottom, own independent scroll) */}
+                    {unhousedNotices.length > 0 && (
+                      <div className="flex h-[106px] shrink-0 flex-col overflow-hidden border-t border-white/[0.08] pt-2">
+                        <div className="mb-1 flex shrink-0 items-center justify-between px-0.5 text-[11px] font-light text-white/60">
+                          <span className="flex items-center gap-1.5">
+                            <span className="h-1.5 w-1.5 rounded-full bg-amber-400/80" />
+                            <span>Unhoused Outreach ({unhousedNotices.length})</span>
+                          </span>
+                          <span className="text-[9.5px] text-white/40">Tier 2</span>
+                        </div>
+                        <div className="fp-scroll min-h-0 flex-1 space-y-1.5 overflow-y-auto">
+                          {unhousedNotices.map((inc) => {
+                            const isSel = inc.incidentId === expandedWarningId;
+                            const guard = canAssignIncident(inc);
+                            return (
+                              <div
+                                key={inc.incidentId}
+                                onClick={() => selectIncident(inc, true)}
+                                className={`fp-subcard cursor-pointer rounded-xl px-2.5 py-1.5 transition ${
+                                  isSel ? "bg-amber-400/15" : "hover:bg-white/[0.08]"
                                 }`}
                               >
-                                {inc.triage.severityScore}
-                              </span>
-                              <span className="truncate text-[12.5px] font-normal text-white/95">
-                                {inc.reporterName}
-                              </span>
-                            </div>
-                            <span className="shrink-0 text-[10px] font-light text-white/45">
-                              {isSel ? "⌃" : "⌄"}
-                            </span>
-                          </div>
-
-                          <p className="mt-0.5 pl-6 text-[10.5px] font-light text-white/50">
-                            {inc.zoneName} · {inc.type}
-                          </p>
-
-                          {isSel && inScope && (
-                            <div className="mt-2.5 space-y-2 pl-2">
-                              <div className="border-l border-white/20 pl-2.5">
-                                <p className="text-[11px] font-normal text-white/85">
-                                  Bedrock Triage ({inc.triage.severityScore}/10)
-                                </p>
-                                <p className="text-[10.5px] font-light leading-snug text-white/55">
-                                  {inc.triage.rationale}
-                                </p>
-                              </div>
-
-                              <div className="border-l border-white/20 pl-2.5">
-                                <p className="text-[11px] font-normal text-white/80">Recommend</p>
-                                <p className="text-[10.5px] font-light text-white/55">
-                                  {guard.allowed && nearestVols[0]
-                                    ? `Dispatch ${nearestVols[0].name} (${nearestVols[0].distanceM}m away)`
-                                    : guard.reason}
-                                </p>
-                              </div>
-
-                              {guard.allowed && nearestVols[0] && (
-                                <button
-                                  type="button"
-                                  disabled={busy}
-                                  onClick={(e) => {
-                                    e.stopPropagation();
-                                    handleAssign(nearestVols[0]);
-                                  }}
-                                  className="w-full rounded-xl bg-emerald-400/90 py-1.5 text-[11px] font-medium text-slate-950 transition hover:bg-emerald-300"
-                                >
-                                  Dispatch {nearestVols[0].name}
-                                </button>
-                              )}
-
-                              {adminUser.adminTier === "WARD" &&
-                                inc.zoneId === adminUser.scopeId &&
-                                !inc.hqBackupRequested && (
+                                <div className="flex items-center justify-between gap-2">
+                                  <div className="flex min-w-0 items-center gap-1.5">
+                                    <span className="h-1.5 w-1.5 shrink-0 rotate-45 rounded-[1px] bg-amber-300" />
+                                    <span className="truncate text-[11.5px] font-normal text-white/90">
+                                      {inc.reporterName}
+                                    </span>
+                                  </div>
+                                  <span className="shrink-0 text-[9.5px] font-light text-white/50">
+                                    {inc.zoneName}
+                                  </span>
+                                </div>
+                                {isSel && guard.allowed && nearestVols[0] && (
                                   <button
                                     type="button"
                                     disabled={busy}
                                     onClick={(e) => {
                                       e.stopPropagation();
-                                      handleRequestBackup(inc.incidentId, inc.zoneName);
+                                      handleAssign(nearestVols[0]);
                                     }}
-                                    className="w-full rounded-xl bg-amber-400/15 py-1.5 text-[11px] font-normal text-amber-200 hover:bg-amber-400/25"
+                                    className="mt-1.5 w-full rounded-lg bg-amber-400/85 py-1 text-[10.5px] font-medium text-slate-950 hover:bg-amber-300"
                                   >
-                                    Request HQ Backup
+                                    Assign Runner ({nearestVols[0].name})
                                   </button>
                                 )}
-                            </div>
-                          )}
+                              </div>
+                            );
+                          })}
                         </div>
-                      );
-                    })}
+                      </div>
+                    )}
                   </div>
                 ) : (
                   <div className="fp-scroll flex min-h-0 flex-1 flex-col gap-2 overflow-y-auto">
@@ -1270,111 +1502,18 @@ export default function AdminCommandCenterPage() {
         </div>
       )}
 
-      {/* MODAL 2: EXPANDED ONGOING & COMPLETED SERVICES AUDIT VIEW */}
+      {/* MODAL 2: REFINED ONGOING & COMPLETED SERVICES SPLIT CONSOLE */}
       {showServicesModal && (
-        <div
-          className="fixed inset-0 z-50 flex items-center justify-center bg-[#030a17]/75 p-6 backdrop-blur-md"
-          onClick={() => setShowServicesModal(false)}
-        >
-          <div
-            className="fp-glass-dock flex max-h-[82vh] w-full max-w-4xl flex-col rounded-[24px] p-5"
-            onClick={(e) => e.stopPropagation()}
-          >
-            <div className="mb-3 flex shrink-0 items-center justify-between pb-2">
-              <div>
-                <h3 className="text-base font-light text-white">
-                  Ongoing & Completed Services Log
-                </h3>
-                <p className="text-xs font-light text-white/55">
-                  Relief driver dispatches, night shelter bed/blanket handoffs, and resolved calls
-                </p>
-              </div>
-              <div className="flex items-center gap-2">
-                {(["ALL", "ONGOING", "COMPLETED"] as const).map((tab) => (
-                  <button
-                    key={tab}
-                    type="button"
-                    onClick={() => setServicesFilter(tab)}
-                    className={`rounded-xl px-3 py-1 text-xs font-normal ${
-                      servicesFilter === tab
-                        ? "bg-white/15 text-white"
-                        : "bg-white/[0.04] text-white/60 hover:text-white"
-                    }`}
-                  >
-                    {tab === "ALL" ? `All (${serviceOps.length})` : tab === "ONGOING" ? `Ongoing (${ongoingCount})` : `Completed (${completedCount})`}
-                  </button>
-                ))}
-                <button
-                  type="button"
-                  onClick={() => setShowServicesModal(false)}
-                  className="rounded-xl bg-white/[0.08] px-3 py-1 text-xs text-white/80 hover:bg-white/15"
-                >
-                  Close
-                </button>
-              </div>
-            </div>
-
-            <div className="fp-scroll min-h-0 flex-1 space-y-2 overflow-y-auto">
-              {serviceOps
-                .filter((inc) =>
-                  servicesFilter === "ALL"
-                    ? true
-                    : servicesFilter === "COMPLETED"
-                      ? inc.status === "RESOLVED"
-                      : inc.status !== "RESOLVED"
-                )
-                .map((inc) => (
-                  <div key={inc.incidentId} className="fp-subcard rounded-2xl p-3.5">
-                    <div className="flex flex-wrap items-center justify-between gap-2">
-                      <div>
-                        <p className="text-sm font-medium text-white">
-                          {inc.reporterName} · {inc.zoneName}
-                        </p>
-                        <p className="text-xs font-light text-white/55">
-                          {inc.assignedVolunteer
-                            ? `Driver/Vol: ${inc.assignedVolunteer.name} (${inc.assignedVolunteer.distanceM ?? 350}m · ${inc.assignedVolunteer.etaMin ?? 3}m ETA)`
-                            : "Awaiting volunteer assignment"}
-                          {inc.targetShelterName ? ` · Shelter: ${inc.targetShelterName}` : ""}
-                        </p>
-                      </div>
-
-                      <div className="flex items-center gap-2">
-                        <span
-                          className={`rounded-lg px-2.5 py-1 text-[11px] ${
-                            inc.status === "RESOLVED"
-                              ? "bg-emerald-500/20 text-emerald-300"
-                              : "bg-amber-500/20 text-amber-200"
-                          }`}
-                        >
-                          {inc.status} {inc.campStatus !== "NONE" ? `· ${inc.campStatus}` : ""}
-                        </span>
-                        {inc.status !== "RESOLVED" && (
-                          <button
-                            type="button"
-                            disabled={busy}
-                            onClick={() => handleResolveIncident(inc.incidentId)}
-                            className="rounded-lg bg-emerald-400/90 px-2.5 py-1 text-[11px] font-medium text-slate-950 hover:bg-emerald-300"
-                          >
-                            Mark Completed
-                          </button>
-                        )}
-                      </div>
-                    </div>
-
-                    {inc.timeline.length > 0 && (
-                      <div className="mt-2.5 flex flex-wrap gap-2 border-l border-white/15 pl-3 text-[11px] font-light text-white/60">
-                        {inc.timeline.slice(-3).map((t, idx) => (
-                          <span key={idx}>
-                            {t.event}: {t.detail}
-                          </span>
-                        ))}
-                      </div>
-                    )}
-                  </div>
-                ))}
-            </div>
-          </div>
-        </div>
+        <ServicesLogModal
+          incidents={serviceOps}
+          busy={busy}
+          onClose={() => setShowServicesModal(false)}
+          onLocateIncident={(inc) => {
+            selectIncident(inc);
+            setShowServicesModal(false);
+          }}
+          onMarkCompleted={handleResolveIncident}
+        />
       )}
 
       {/* MODAL 3: ACTION-TIERED PROACTIVE OUTREACH & FAMILY ESCALATION */}
@@ -1465,64 +1604,17 @@ export default function AdminCommandCenterPage() {
         </div>
       )}
 
-      {/* MODAL 3B: NIGHT SHELTERS & 24×7 CLINICS CAPACITY */}
+      {/* MODAL 3B: NIGHT SHELTERS & 24×7 CLINICS RESOURCE GRID */}
       {showSheltersModal && (
-        <div
-          className="fixed inset-0 z-50 flex items-center justify-center bg-[#030a17]/75 p-6 backdrop-blur-md"
-          onClick={() => setShowSheltersModal(false)}
-        >
-          <div
-            className="fp-glass-dock flex max-h-[82vh] w-full max-w-4xl flex-col rounded-[24px] p-5"
-            onClick={(e) => e.stopPropagation()}
-          >
-            <div className="mb-3 flex shrink-0 items-center justify-between">
-              <div>
-                <h3 className="text-base font-light text-white">
-                  Night Shelters, Relief Camps & 24×7 Clinics ({sortedShelters.length})
-                </h3>
-                <p className="text-xs font-light text-white/55">
-                  {totalOpenBeds} beds open ({bedReadyPct}% available) · {totalBlankets} thermal blankets stocked across NCT Delhi
-                </p>
-              </div>
-              <button
-                type="button"
-                onClick={() => setShowSheltersModal(false)}
-                className="rounded-xl bg-white/[0.08] px-3 py-1 text-xs text-white/80 hover:bg-white/15"
-              >
-                Close
-              </button>
-            </div>
-            <div className="fp-scroll min-h-0 flex-1 space-y-2 overflow-y-auto">
-              {sortedShelters.map((s) => (
-                <div
-                  key={s.shelterId}
-                  onClick={() => {
-                    setFocusCoords({ lat: s.lat, lon: s.lon, zoom: 13.8 });
-                    setShowSheltersModal(false);
-                  }}
-                  className="fp-subcard flex cursor-pointer items-center justify-between rounded-2xl p-3.5 hover:bg-white/[0.08]"
-                >
-                  <div>
-                    <p className="text-sm font-medium text-white">
-                      {s.name} · <span className="text-xs font-light text-white/60">{s.managedByOrg}</span>
-                    </p>
-                    <p className="text-xs font-light text-white/55">
-                      {s.address} · {s.type}{s.hasMedicalAid ? " · Medical Aid ✓" : ""}
-                    </p>
-                  </div>
-                  <div className="text-right">
-                    <p className="text-sm font-medium text-emerald-300">
-                      {s.bedsOpen}/{s.bedsTotal} beds open
-                    </p>
-                    <p className="text-xs font-light text-white/55">
-                      {s.blanketsOpen} blankets
-                    </p>
-                  </div>
-                </div>
-              ))}
-            </div>
-          </div>
-        </div>
+        <ShelterCapacityModal
+          shelters={shelters}
+          zones={zones}
+          onClose={() => setShowSheltersModal(false)}
+          onLocateShelter={(s) => {
+            setFocusCoords({ lat: s.lat, lon: s.lon, zoom: 13.8 });
+            setShowSheltersModal(false);
+          }}
+        />
       )}
 
       {/* MODAL 4: COLD-SNAP SIMULATOR & BROADCAST */}

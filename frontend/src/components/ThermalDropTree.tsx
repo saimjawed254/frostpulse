@@ -25,7 +25,12 @@ export default function ThermalDropTree({
   onTriggerCheckin,
 }: ThermalDropTreeProps) {
   const [filterMode, setFilterMode] = useState<"ALL" | "CRITICAL" | "FOG">("ALL");
-  const sortedAll = [...zones].sort((a, b) => a.deltaT6h - b.deltaT6h);
+  // Ordered coldest temperature -> mildest
+  const sortedAll = [...zones].sort((a, b) => a.tempC - b.tempC);
+  const allTemps = sortedAll.map((z) => z.tempC);
+  const minAllT = allTemps.length ? Math.min(...allTemps) : 6;
+  const maxAllT = allTemps.length ? Math.max(...allTemps) : 16;
+  const spanAllT = Math.max(0.4, maxAllT - minAllT);
 
   const displayedZones =
     filterMode === "CRITICAL"
@@ -199,21 +204,29 @@ export default function ThermalDropTree({
                 ? shelters.some((s) => s.shelterId === adminUser.scopeId && s.zoneId === z.zoneId)
                 : isInJurisdiction({ zoneId: z.zoneId }, adminUser);
 
-            const isCrit = z.riskLevel === "CRITICAL" || z.deltaT6h <= -10;
-            const isWatch = z.deltaT6h <= -5.5;
-            const strokeRef = isCrit
-              ? "url(#fpBranchCrit)"
+            const isExtremeCold =
+              (z.tempC - minAllT) / spanAllT <= 0.3 ||
+              z.riskLevel === "CRITICAL" ||
+              z.tempC <= 7.5;
+            const isWatch = !isExtremeCold && (z.tempC - minAllT) / spanAllT <= 0.62;
+            const strokeRef = isExtremeCold
+              ? "#bae6fd"
               : isSelected || isWatch
                 ? "url(#fpBranchGold)"
                 : "rgba(226, 212, 178, 0.34)";
-            const auraStroke = isCrit
-              ? "rgba(239, 68, 68, 0.24)"
+            const auraStroke = isExtremeCold
+              ? "rgba(186, 230, 253, 0.28)"
               : isSelected || isWatch
                 ? "rgba(251, 191, 36, 0.18)"
                 : "rgba(148, 197, 255, 0.06)";
-            const pearlColor = isCrit ? "#fecaca" : isSelected || isWatch ? "#fef08a" : "#e2e8f0";
+            const pearlColor = isExtremeCold ? "#f0f9ff" : isSelected || isWatch ? "#fef08a" : "#e2e8f0";
+            const pulseValues = isExtremeCold
+              ? "#ffffff;#e0f2fe;#38bdf8"
+              : isWatch
+                ? "#ffffff;#bae6fd;#93c5fd"
+                : "#ffffff;#fef08a;#f59e0b";
             const falloff = inScope ? 1 - Math.abs(t - 0.5) * 0.22 : 0.22;
-            const pulseDur = isCrit ? "2.2s" : isSelected ? "2.6s" : "3.9s";
+            const pulseDur = isExtremeCold ? "2.2s" : isSelected ? "2.6s" : "3.9s";
             const pulseDelay = `${(idx * 0.34).toFixed(2)}s`;
 
             return (
@@ -223,8 +236,8 @@ export default function ThermalDropTree({
                 className="group cursor-pointer transition-all duration-700 ease-out"
                 onClick={() => inScope && setSelectedZoneId(z.zoneId)}
               >
-                <path d={pathD} fill="none" stroke={auraStroke} strokeWidth={isSelected || isCrit ? 4.5 : 2.5} />
-                <path d={pathD} fill="none" stroke={strokeRef} strokeWidth={isSelected ? 1.8 : isCrit ? 1.4 : 0.95} />
+                <path d={pathD} fill="none" stroke={auraStroke} strokeWidth={isSelected || isExtremeCold ? 4.5 : 2.5} />
+                <path d={pathD} fill="none" stroke={strokeRef} strokeWidth={isSelected ? 1.8 : isExtremeCold ? 1.4 : 0.95} />
 
                 {/* Animated shimmering filament & glowing energy bead */}
                 {inScope && (
@@ -238,7 +251,7 @@ export default function ThermalDropTree({
                       className="fp-thread-flow"
                       style={{ animationDelay: pulseDelay }}
                     />
-                    <circle r={isSelected || isCrit ? 2.4 : 1.75} opacity="0.95">
+                    <circle r={isSelected || isExtremeCold ? 2.4 : 1.75} opacity="0.95">
                       <animateMotion
                         dur={pulseDur}
                         begin={pulseDelay}
@@ -247,7 +260,7 @@ export default function ThermalDropTree({
                       />
                       <animate
                         attributeName="fill"
-                        values={isCrit ? "#ffffff;#fde68a;#ef4444" : "#ffffff;#fef08a;#f59e0b"}
+                        values={pulseValues}
                         keyTimes="0;0.55;1"
                         dur={pulseDur}
                         begin={pulseDelay}
@@ -257,8 +270,24 @@ export default function ThermalDropTree({
                   </>
                 )}
 
-                <circle cx={nodeX} cy={nodeY} r={isSelected ? 9 : 6} fill={auraStroke} />
-                <circle cx={nodeX} cy={nodeY} r={isSelected ? 4.2 : 2.8} fill={pearlColor} />
+                {isExtremeCold && inScope ? (
+                  <g transform={`translate(${nodeX}, ${nodeY})`}>
+                    <circle r={8} fill="rgba(224, 242, 254, 0.22)" />
+                    <g className="fp-snow-drift" style={{ animationDelay: pulseDelay }}>
+                      <path
+                        d="M0 -5 V5 M-4.3 -2.5 L4.3 2.5 M-4.3 2.5 L4.3 -2.5"
+                        stroke="#f0f9ff"
+                        strokeWidth="1.25"
+                        strokeLinecap="round"
+                      />
+                    </g>
+                  </g>
+                ) : (
+                  <>
+                    <circle cx={nodeX} cy={nodeY} r={isSelected ? 9 : 6} fill={auraStroke} />
+                    <circle cx={nodeX} cy={nodeY} r={isSelected ? 4.2 : 2.8} fill={pearlColor} />
+                  </>
+                )}
 
                 <text
                   x={nodeX + 13}

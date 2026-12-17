@@ -106,3 +106,20 @@ body {
   transform-origin: center;
   animation: fpSpinSlow 24s linear infinite;
 }
+
+@keyframes fpSnowFloat {
+  0%, 100% {
+    transform: translateY(0px) rotate(0deg);
+    opacity: 0.72;
+  }
+  50% {
+    transform: translateY(-2.5px) rotate(30deg);
+    opacity: 1;
+  }
+}
+
+.fp-snow-drift {
+  transform-box: fill-box;
+  transform-origin: center;
+  animation: fpSnowFloat 3.6s ease-in-out infinite;
+}

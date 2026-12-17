@@ -2,6 +2,14 @@
 
 import { useEffect, useRef, useState, type MutableRefObject } from "react";
 import maplibregl from "maplibre-gl";
+import {
+  lowPolyClinicSvg,
+  lowPolyShelterSvg,
+  lowPolySosGemSvg,
+  lowPolyUnhousedSvg,
+  lowPolyVanSvg,
+  lowPolyVolunteerSvg,
+} from "@/lib/lowPolyMarkers";
 import type { WeatherGridPoint } from "@/lib/weatherApi";
 import {
   isInJurisdiction,
@@ -96,15 +104,22 @@ function interpolateSubWardThermal(
   };
 }
 
-// Blueprint Blue + Cold-Snap Crimson thermal scale sitting cleanly beneath the blue road & building mesh
-function thermalRampColor(tempC: number, deltaT6h: number, minT: number, maxT: number): string {
-  if (tempC <= 7.5 || deltaT6h <= -10.0) return "#b91c1c"; // Cold-snap crimson alert
-  const span = Math.max(0.8, maxT - minT);
-  const norm = Math.max(0, Math.min(1, (tempC - minT) / span));
-  if (norm < 0.28) return "#1d4ed8"; // Coldest micro-pocket (deep electric blue)
-  if (norm < 0.55) return "#0284c7"; // Cool sector (sky blue)
-  if (norm < 0.8) return "#0f3460";  // Moderate urban core (midnight blue)
-  return "#1e293b";                  // Warmest core
+// Translucent Glacial Blue -> Soft Ice-White Quantile Priority Heatmap (balanced opacity so roads stay razor-sharp)
+function priorityHeatStyle(
+  priorityPct: number,
+  tempC: number,
+  deltaT6h: number
+): { color: string; opacity: number } {
+  if (tempC <= 7.5 || deltaT6h <= -10.0 || priorityPct >= 0.86) {
+    return { color: "#bae6fd", opacity: 0.35 }; // Top 14% Extreme Cold -> Translucent Glacial Ice
+  }
+  if (priorityPct >= 0.65) {
+    return { color: "#38bdf8", opacity: 0.27 }; // 65-86th pct Severe Chill -> Frost Cyan
+  }
+  if (priorityPct >= 0.4) {
+    return { color: "#0284c7", opacity: 0.2 }; // 40-65th pct Cool Watch -> Cobalt Blue
+  }
+  return { color: "#0f2947", opacity: 0.12 }; // Mildest baseline -> recedes cleanly into Blueprint Navy
 }
 
 export default function DelhiTacticalMap({
@@ -151,10 +166,17 @@ export default function DelhiTacticalMap({
           id.includes("highway-name") ||
           id.includes("poi") ||
           id.includes("aeroway") ||
-          id.includes("rail") ||
-          id.includes("casing")
+          id.includes("rail")
         ) {
           map.setLayoutProperty(id, "visibility", "none");
+          continue;
+        }
+
+        // Subtle deep-navy casing behind roads so bright arterials separate cleanly over frosted cold zones
+        if (id.includes("casing") && layer.type === "line") {
+          map.setLayoutProperty(id, "visibility", "visible");
+          map.setPaintProperty(id, "line-color", "#040d1d");
+          map.setPaintProperty(id, "line-opacity", 0.72);
           continue;
         }
 
@@ -205,40 +227,40 @@ export default function DelhiTacticalMap({
               2.2,
             ]);
           } else if (id.includes("secondary") || id.includes("tertiary")) {
-            map.setPaintProperty(id, "line-color", "#7dd3fc");
-            map.setPaintProperty(id, "line-opacity", 0.68);
+            map.setPaintProperty(id, "line-color", "#2563eb");
+            map.setPaintProperty(id, "line-opacity", 0.78);
             map.setPaintProperty(id, "line-width", [
               "interpolate",
               ["linear"],
               ["zoom"],
               10,
-              0.55,
+              0.65,
               13,
-              0.95,
+              1.1,
               16,
-              1.6,
+              1.8,
             ]);
           } else {
-            map.setPaintProperty(id, "line-color", "#60a5fa");
-            map.setPaintProperty(id, "line-opacity", 0.52);
+            map.setPaintProperty(id, "line-color", "#1d4ed8");
+            map.setPaintProperty(id, "line-opacity", 0.65);
             map.setPaintProperty(id, "line-width", [
               "interpolate",
               ["linear"],
               ["zoom"],
               10,
-              0.38,
+              0.42,
               13,
-              0.68,
+              0.75,
               16,
-              1.15,
+              1.25,
             ]);
           }
         } else if (layer.type === "symbol") {
           const hasText = Boolean((layer.layout as Record<string, unknown> | undefined)?.["text-field"]);
           if (hasText) {
-            map.setPaintProperty(id, "text-color", "#dbeafe");
-            map.setPaintProperty(id, "text-halo-color", "#08182d");
-            map.setPaintProperty(id, "text-opacity", tier >= 3 ? 0.65 : 0.38);
+            map.setPaintProperty(id, "text-color", "#e2e8f0");
+            map.setPaintProperty(id, "text-halo-color", "#040d1d");
+            map.setPaintProperty(id, "text-opacity", tier >= 3 ? 0.72 : 0.48);
           }
         }
       } catch {
@@ -438,9 +460,13 @@ export default function DelhiTacticalMap({
     applyBlueprintBlueStyle(map, detailTier);
 
     const zoneMap = new Map(zones.map((z) => [z.zoneId, z]));
-    const temps = (weatherGrid.length ? weatherGrid : zones).map((p) => p.tempC);
-    const minT = temps.length ? Math.min(...temps) : 6;
-    const maxT = temps.length ? Math.max(...temps) : 16;
+
+    const sortedZonesByCold = [...zones].sort((a, b) => a.tempC - b.tempC);
+    const coldTopIds = new Set(
+      sortedZonesByCold
+        .slice(0, Math.max(2, Math.ceil(sortedZonesByCold.length * 0.3)))
+        .map((z) => z.zoneId)
+    );
 
     const enrichedZones: GeoFeatureCollection = {
       type: "FeatureCollection",
@@ -451,45 +477,69 @@ export default function DelhiTacticalMap({
           adminUser.adminTier === "CAMP"
             ? shelters.some((s) => s.shelterId === adminUser.scopeId && s.zoneId === zoneId)
             : isInJurisdiction({ zoneId }, adminUser);
-        const isCritical = z ? z.riskLevel === "CRITICAL" : false;
+        const isFreezeZone = Boolean(
+          z && (z.riskLevel === "CRITICAL" || coldTopIds.has(zoneId) || z.tempC <= 7.5)
+        );
         return {
           ...feat,
           properties: {
             ...feat.properties,
             inScope,
-            lineColor: !inScope ? "#1e293b" : isCritical ? "#ef4444" : "#60a5fa",
-            lineWidth: inScope ? (isCritical ? 1.9 : 1.3) : 0.8,
-            lineOpacity: inScope ? 0.65 : 0.16,
+            lineColor: !inScope ? "#1e293b" : isFreezeZone ? "#e0f2fe" : "#60a5fa",
+            lineWidth: inScope ? (isFreezeZone ? 1.85 : 1.2) : 0.8,
+            lineOpacity: inScope ? (isFreezeZone ? 0.78 : 0.55) : 0.16,
             label: z
               ? `${z.name.split(" ")[0].toUpperCase()} · ${z.tempC}°C`
               : String(feat.properties.name),
-            labelColor: !inScope ? "#334155" : isCritical ? "#fca5a5" : "#e0f2fe",
+            labelColor: !inScope ? "#334155" : isFreezeZone ? "#f0f9ff" : "#bae6fd",
           },
         };
       }),
     };
 
+    // Interpolate all 290 sub-wards first, then rank via Quantile Priority Score (55% steep ΔT6h + 45% chill)
+    const rawSubZones = baseGeo.subZones.features.map((feat) => {
+      const zoneId = String(feat.properties.zoneId);
+      const cLat = Number(feat.properties.centerLat ?? 28.65);
+      const cLon = Number(feat.properties.centerLon ?? 77.2);
+      const inScope =
+        adminUser.adminTier === "CAMP"
+          ? shelters.some((s) => s.shelterId === adminUser.scopeId && s.zoneId === zoneId)
+          : isInJurisdiction({ zoneId }, adminUser);
+      const interp = interpolateSubWardThermal(cLat, cLon, weatherGrid, zones);
+      return { feat, inScope, interp };
+    });
+
+    const inScopeSamples = rawSubZones.filter((item) => item.inScope);
+    const totalSamples = Math.max(1, inScopeSamples.length);
+    const sortedByTemp = [...inScopeSamples].sort((a, b) => a.interp.tempC - b.interp.tempC);
+    const sortedByDrop = [...inScopeSamples].sort((a, b) => a.interp.deltaT6h - b.interp.deltaT6h);
+    const tempRankMap = new Map(sortedByTemp.map((item, idx) => [item.feat, 1 - idx / totalSamples]));
+    const dropRankMap = new Map(sortedByDrop.map((item, idx) => [item.feat, 1 - idx / totalSamples]));
+
+    const rawPriorityList = inScopeSamples
+      .map((item) => ({
+        feat: item.feat,
+        score:
+          0.55 * (dropRankMap.get(item.feat) ?? 0.5) +
+          0.45 * (tempRankMap.get(item.feat) ?? 0.5),
+      }))
+      .sort((a, b) => a.score - b.score);
+    const quantileMap = new Map(
+      rawPriorityList.map((item, idx) => [item.feat, idx / Math.max(1, rawPriorityList.length - 1)])
+    );
+
     const enrichedSubZones: GeoFeatureCollection = {
       type: "FeatureCollection",
-      features: baseGeo.subZones.features.map((feat) => {
-        const zoneId = String(feat.properties.zoneId);
-        const cLat = Number(feat.properties.centerLat ?? 28.65);
-        const cLon = Number(feat.properties.centerLon ?? 77.2);
-        const inScope =
-          adminUser.adminTier === "CAMP"
-            ? shelters.some((s) => s.shelterId === adminUser.scopeId && s.zoneId === zoneId)
-            : isInJurisdiction({ zoneId }, adminUser);
-        const interp = interpolateSubWardThermal(cLat, cLon, weatherGrid, zones);
+      features: rawSubZones.map(({ feat, inScope, interp }) => {
+        const pct = quantileMap.get(feat) ?? 0.5;
+        const heat = priorityHeatStyle(pct, interp.tempC, interp.deltaT6h);
         return {
           ...feat,
           properties: {
             ...feat.properties,
-            heatColor: !inScope
-              ? "#090d14"
-              : showHeatmap
-                ? thermalRampColor(interp.tempC, interp.deltaT6h, minT, maxT)
-                : "#0f2947",
-            heatOpacity: !inScope ? 0.72 : showHeatmap ? 0.36 : 0.08,
+            heatColor: !inScope ? "#090d14" : showHeatmap ? heat.color : "#0f2947",
+            heatOpacity: !inScope ? 0.72 : showHeatmap ? heat.opacity : 0.08,
             lineColor: inScope ? "#38bdf8" : "#1e293b",
             lineOpacity: detailTier >= 2 ? (inScope ? 0.24 : 0.06) : inScope ? 0.1 : 0.03,
           },
@@ -558,17 +608,16 @@ export default function DelhiTacticalMap({
           title: s.name,
           meta: `${s.bedsOpen}/${s.bedsTotal} beds · ${s.blanketsOpen} blankets`,
           bgGradient: isClinic
-            ? "linear-gradient(135deg, rgba(127, 29, 29, 0.82), rgba(24, 10, 18, 0.88))"
-            : "linear-gradient(135deg, rgba(6, 78, 59, 0.82), rgba(8, 22, 20, 0.88))",
+            ? "linear-gradient(135deg, rgba(226, 232, 240, 0.34), rgba(30, 41, 59, 0.92))"
+            : "linear-gradient(135deg, rgba(6, 78, 59, 0.86), rgba(6, 24, 20, 0.92))",
           glowShadow: isClinic
-            ? "0 10px 26px rgba(239, 68, 68, 0.26)"
-            : "0 10px 26px rgba(52, 211, 153, 0.22)",
+            ? "0 10px 26px rgba(248, 250, 252, 0.22)"
+            : "0 10px 26px rgba(16, 185, 129, 0.28)",
           x: ev.clientX,
           y: ev.clientY,
         });
       el.onmouseleave = () => setHoverTip(null);
-      const dotColor = !inScope ? "#334155" : isClinic ? "#ef4444" : "#fbbf24";
-      el.innerHTML = `<div style="border-color:${dotColor};background:rgba(8,24,45,0.88)" class="flex h-4 w-4 items-center justify-center rounded-sm border text-[8px] font-bold text-sky-100 shadow-md">${isClinic ? "H" : "S"}</div>`;
+      el.innerHTML = isClinic ? lowPolyClinicSvg(inScope) : lowPolyShelterSvg(inScope);
       addMarker(s.lon, s.lat, el);
     }
 
@@ -614,23 +663,26 @@ export default function DelhiTacticalMap({
           tag: isDriver ? "Relief Driver" : "Volunteer",
           title: v.name,
           meta: `${statusLabel}${v.vehicle ? ` · ${v.vehicle}` : ""}`,
-          bgGradient: "linear-gradient(135deg, rgba(12, 74, 110, 0.84), rgba(8, 22, 38, 0.90))",
-          glowShadow: "0 10px 26px rgba(56, 189, 248, 0.24)",
+          bgGradient: isDriver
+            ? "linear-gradient(135deg, rgba(154, 52, 18, 0.86), rgba(30, 14, 8, 0.92))"
+            : "linear-gradient(135deg, rgba(134, 25, 143, 0.86), rgba(28, 8, 32, 0.92))",
+          glowShadow: isDriver
+            ? "0 10px 26px rgba(249, 115, 22, 0.28)"
+            : "0 10px 26px rgba(217, 70, 239, 0.28)",
           x: ev.clientX,
           y: ev.clientY,
         });
       el.onmouseleave = () => setHoverTip(null);
 
       if (isDriver) {
-        const bg = !inScope ? "#334155" : !v.available ? "#f59e0b" : "#38bdf8";
-        el.innerHTML = `<div style="border-color:${bg};background:rgba(8,24,45,0.92);color:${bg}" class="rounded border px-1 py-0.5 font-mono text-[8px] font-bold shadow">DRV</div>`;
+        el.innerHTML = lowPolyVanSvg(inScope, !v.available);
       } else {
-        el.innerHTML = `<div class="h-2 w-2 rounded-full ${inScope ? "bg-cyan-300 ring-2 ring-cyan-400/25" : "bg-slate-800"}"></div>`;
+        el.innerHTML = lowPolyVolunteerSvg(inScope);
       }
       addMarker(v.lon, v.lat, el);
     }
 
-    // Active Incidents with tactical callout reticle
+    // Active Incidents (Tier-1 SOS pings crimson; Tier-2 Unhoused outreach stays steady amber without alarm ping)
     for (const inc of incidents) {
       const inScope = isInJurisdiction(
         { zoneId: inc.zoneId, targetShelterId: inc.targetShelterId ?? undefined },
@@ -648,35 +700,39 @@ export default function DelhiTacticalMap({
       el.onmouseenter = (ev) =>
         inScope &&
         setHoverTip({
-          tag: inc.type,
+          tag: isUnhoused ? "Outreach Notice" : inc.type,
           title: `${inc.reporterName} · ${inc.zoneName}`,
-          meta: `${inc.status} · Sev ${inc.triage.severityScore}/10`,
+          meta: isUnhoused
+            ? `Shelter/Blanket · ${inc.status}`
+            : `${inc.status} · Sev ${inc.triage.severityScore}/10`,
           bgGradient: isUnhoused
-            ? "linear-gradient(135deg, rgba(120, 68, 12, 0.84), rgba(24, 16, 10, 0.90))"
-            : "linear-gradient(135deg, rgba(127, 29, 29, 0.84), rgba(24, 10, 18, 0.90))",
+            ? "linear-gradient(135deg, rgba(133, 77, 14, 0.86), rgba(26, 18, 6, 0.92))"
+            : "linear-gradient(135deg, rgba(127, 29, 29, 0.86), rgba(24, 10, 18, 0.90))",
           glowShadow: isUnhoused
-            ? "0 10px 26px rgba(245, 158, 11, 0.24)"
-            : "0 10px 26px rgba(239, 68, 68, 0.28)",
+            ? "0 10px 26px rgba(234, 179, 8, 0.28)"
+            : "0 10px 26px rgba(239, 68, 68, 0.30)",
           x: ev.clientX,
           y: ev.clientY,
         });
       el.onmouseleave = () => setHoverTip(null);
 
-      const ring = !inScope
-        ? "border-slate-700 bg-slate-900"
-        : inc.type === "UNHOUSED"
-          ? "border-amber-400 bg-amber-500/25"
-          : "border-red-500 bg-red-500/30";
-
-      el.innerHTML = `
-        <div class="relative flex items-center justify-center">
-          ${inScope && inc.status !== "RESOLVED" ? `<span class="absolute h-7 w-7 animate-ping rounded-full ${inc.type === "UNHOUSED" ? "bg-amber-400/35" : "bg-red-500/40"}"></span>` : ""}
-          ${isSelected ? `<span class="fp-reticle-spin absolute h-8 w-8 rounded-full border border-dashed border-sky-200/80"></span>` : ""}
-          <span class="relative flex h-4 w-4 items-center justify-center rounded-full border-2 ${ring} shadow-lg">
-            <span class="h-1.5 w-1.5 rounded-full ${inScope ? "bg-white" : "bg-slate-600"}"></span>
-          </span>
-        </div>
-      `;
+      if (isUnhoused) {
+        // Calm Tier-2 3D Amber Diamond outreach pin (no frantic siren ring)
+        el.innerHTML = `
+          <div class="relative flex items-center justify-center">
+            ${isSelected ? `<span class="fp-reticle-spin absolute h-7 w-7 rounded-full border border-dashed border-amber-200/80"></span>` : ""}
+            ${lowPolyUnhousedSvg(inScope)}
+          </div>
+        `;
+      } else {
+        el.innerHTML = `
+          <div class="relative flex items-center justify-center">
+            ${inScope && inc.status !== "RESOLVED" ? `<span class="absolute h-10 w-10 animate-ping rounded-full bg-[#ff3b30]/55"></span><span class="absolute h-7 w-7 rounded-full border border-red-400/75 bg-red-500/20"></span>` : ""}
+            ${isSelected ? `<span class="fp-reticle-spin absolute h-11 w-11 rounded-full border border-dashed border-white/85"></span>` : ""}
+            <span class="relative">${lowPolySosGemSvg(inScope)}</span>
+          </div>
+        `;
+      }
       addMarker(inc.lon, inc.lat, el);
     }
   }, [
