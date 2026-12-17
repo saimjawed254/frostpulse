@@ -30,28 +30,25 @@ Globals:
         INCIDENTS_TABLE: FrostPulse_Incidents
         CONNECTIONS_TABLE: FrostPulse_Connections
 
-Resources:
-  ServerlessHttpApi:
-    Type: AWS::Serverless::HttpApi
-    Properties:
-      StageName: $default
-      CorsConfiguration:
-        AllowOrigins:
-          - !Ref FrontendOrigin
-        AllowHeaders: [Content-Type, Authorization]
-        AllowMethods: [GET, POST, PATCH, PUT, OPTIONS]
-      DefaultRouteSettings:
-        ThrottlingBurstLimit: 20
-        ThrottlingRateLimit: 10
-      Auth:
-        Authorizers:
-          CognitoJwt:
-            IdentitySource: "$request.header.Authorization"
-            JwtConfiguration:
-              issuer: !Sub "https://cognito-idp.${AWS::Region}.${AWS::URLSuffix}/${AuthUserPool}"
-              audience:
-                - !Ref AuthUserPoolClient
+  HttpApi:
+    CorsConfiguration:
+      AllowOrigins:
+        - !Ref FrontendOrigin
+      AllowHeaders: [Content-Type, Authorization]
+      AllowMethods: [GET, POST, PATCH, PUT, OPTIONS]
+    DefaultRouteSettings:
+      ThrottlingBurstLimit: 20
+      ThrottlingRateLimit: 10
+    Auth:
+      Authorizers:
+        CognitoJwt:
+          IdentitySource: "$request.header.Authorization"
+          JwtConfiguration:
+            issuer: !Sub "https://cognito-idp.${AWS::Region}.${AWS::URLSuffix}/${AuthUserPool}"
+            audience:
+              - !Ref AuthUserPoolClient
 
+Resources:
   AuthUserPool:
     Type: AWS::Cognito::UserPool
     Properties:
@@ -154,43 +151,36 @@ Resources:
         Signup:
           Type: HttpApi
           Properties:
-            ApiId: !Ref ServerlessHttpApi
             Path: /auth/signup
             Method: POST
         Login:
           Type: HttpApi
           Properties:
-            ApiId: !Ref ServerlessHttpApi
             Path: /auth/login
             Method: POST
         Verify:
           Type: HttpApi
           Properties:
-            ApiId: !Ref ServerlessHttpApi
             Path: /auth/verify
             Method: POST
         Resend:
           Type: HttpApi
           Properties:
-            ApiId: !Ref ServerlessHttpApi
             Path: /auth/resend-verification
             Method: POST
         Refresh:
           Type: HttpApi
           Properties:
-            ApiId: !Ref ServerlessHttpApi
             Path: /auth/refresh
             Method: POST
         Logout:
           Type: HttpApi
           Properties:
-            ApiId: !Ref ServerlessHttpApi
             Path: /auth/logout
             Method: POST
         GetProfile:
           Type: HttpApi
           Properties:
-            ApiId: !Ref ServerlessHttpApi
             Path: /users/me
             Method: GET
             Auth:
@@ -198,7 +188,6 @@ Resources:
         UpdateProfile:
           Type: HttpApi
           Properties:
-            ApiId: !Ref ServerlessHttpApi
             Path: /users/me/profile
             Method: PUT
             Auth:
@@ -206,7 +195,6 @@ Resources:
         UpdateDuty:
           Type: HttpApi
           Properties:
-            ApiId: !Ref ServerlessHttpApi
             Path: /users/me/duty
             Method: PATCH
             Auth:
@@ -232,7 +220,6 @@ Resources:
         HealthApi:
           Type: HttpApi
           Properties:
-            ApiId: !Ref ServerlessHttpApi
             Path: /health
             Method: GET
 
