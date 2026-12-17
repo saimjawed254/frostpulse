@@ -182,7 +182,7 @@ frostpulse/
 | Table | Primary Key & GSI | Provisioned | Attributes |
 | :--- | :--- | :--- | :--- |
 | **`FrostPulse_Zones`** | `PK: zoneId` | `5 RCU / 5 WCU` | `name`, `wardCode`, `lat`, `lon`, `radiusM`, `polygonCoords`, `tempC`, `feelsLikeC`, `deltaT6h`, `visibilityM`, `fogWarning`, `riskLevel`, `isSimulated`, `tempHistory6h`, `updatedAt` |
-| **`FrostPulse_Users`** | `PK: userId`<br>GSI: `role-index` (`role`) | `5 RCU / 5 WCU` | `role` (`admin\|member`), `volunteerMode` (`bool`), `available` (`bool`), `name`, `age`, `lang` (`hi\|en`), `email`, `lat`, `lon`, `skills`, `conditions`, `pushSub` |
+| **`FrostPulse_Users`** | `PK: userId`<br>GSI: `role-index` (`role`)<br>TTL: `expiresAt` | `5 RCU / 5 WCU` | `role` (`admin\|member`), `volunteerMode` (`bool`), `available` (`bool`), `onboardingComplete` (`bool`), `isJudgeDemo` (`bool`), `name`, `age`, `lang` (`hi\|en`), `email`, `phone`, `zoneId`, `lat`, `lon`, `skills`, `conditions`, `pushSub` |
 | **`FrostPulse_Shelters`** | `PK: shelterId` | `5 RCU / 5 WCU` | `name`, `type` (`SHELTER\|CLINIC`), `lat`, `lon`, `address`, `bedsTotal`, `bedsOpen`, `blanketsOpen`, `isOpen`, `hasMedicalAid` |
 | **`FrostPulse_Incidents`** | `PK: incidentId`<br>GSI: `status-index` (`status`) | `5 RCU / 5 WCU` | `type` (`SOS\|UNHOUSED\|MED_CHECK`), `status` (`OPEN\|RINGING_500M\|ESCALATED_2KM\|DISPATCHED\|EN_ROUTE\|RESOLVED`), `reporterId`, `reporterName`, `zoneId`, `zoneName`, `lat`, `lon`, `notes`, `triage`, `audioUrl`, `photoUrl`, `stepFunction`, `assignedVolunteer`, `timeline`, `createdAt` |
 | **`FrostPulse_Connections`** | `PK: connectionId`<br>TTL: `expiresAt` | `5 RCU / 5 WCU` | `userId`, `role`, `volunteerMode`, `lat`, `lon` |
@@ -195,6 +195,9 @@ frostpulse/
 **WebSocket URL:** `wss://<ws-api-id>.execute-api.<region>.amazonaws.com/prod`  
 **Standard Headers:** `Content-Type: application/json`, `Authorization: Bearer <cognito-id-token>` (required on mutation/admin routes; `GET /health`, `GET /zones`, `GET /shelters` allow public read).  
 **CORS:** HTTP API v2 and S3 bucket allow `http://localhost:3000` and `https://*.amplifyapp.com` (`GET, POST, PATCH, PUT, OPTIONS`).
+
+### 7.0 Entry, Authentication & Onboarding (Owner: Yash)
+See [docs/01_AUTH_AND_ENTRY_FLOW.md](./docs/01_AUTH_AND_ENTRY_FLOW.md) for the complete locked specification covering `POST /auth/signup`, `POST /auth/login`, `POST /auth/judge-login` (ephemeral concurrent-safe demo sessions), `POST /auth/refresh`, `GET /users/me`, `PUT /users/me/profile`, and `PATCH /users/me/duty`.
 
 ### 7.1 Health, Zones & Cold-Snap Simulator (Owner: Varun)
 
