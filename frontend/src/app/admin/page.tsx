@@ -6,6 +6,7 @@ import { useRouter } from "next/navigation";
 import DotMatrixChart from "@/components/DotMatrixChart";
 import ThermalDropTree from "@/components/ThermalDropTree";
 import ZoomableCard from "@/components/ZoomableCard";
+import type { WeatherGridPoint } from "@/lib/weatherApi";
 import { api, loadStoredUser } from "@/lib/apiClient";
 import { makeMockJudgeUser } from "@/lib/mockData";
 import { connectRealtime } from "@/lib/wsClient";
@@ -34,6 +35,8 @@ export default function AdminCommandCenterPage() {
   });
 
   const [zones, setZones] = useState<Zone[]>([]);
+  const [weatherGrid, setWeatherGrid] = useState<WeatherGridPoint[]>([]);
+  const [weatherSource, setWeatherSource] = useState<string>("OPEN_METEO_LIVE");
   const [shelters, setShelters] = useState<Shelter[]>([]);
   const [volunteers, setVolunteers] = useState<MapVolunteer[]>([]);
   const [members, setMembers] = useState<MapMemberPin[]>([]);
@@ -68,15 +71,18 @@ export default function AdminCommandCenterPage() {
   }, []);
 
   const refreshAll = useCallback(async () => {
-    const [z, s, v, m, activeInc, allInc] = await Promise.all([
-      api.zones.list(),
+    const [liveWeather, s, v, m, activeInc, allInc] = await Promise.all([
+      api.zones.liveGrid(),
       api.shelters.list(),
       api.volunteers.list(),
       api.members.list(),
       api.incidents.list("ACTIVE"),
       api.incidents.list("ALL"),
     ]);
+    const z = liveWeather.zones;
     setZones(z);
+    setWeatherGrid(liveWeather.gridPoints);
+    setWeatherSource(liveWeather.source);
     setShelters(s);
     setVolunteers(v);
     setMembers(m);
@@ -219,6 +225,8 @@ export default function AdminCommandCenterPage() {
         <DelhiTacticalMap
           adminUser={adminUser}
           zones={zones}
+          weatherGrid={weatherGrid}
+          weatherSource={weatherSource}
           shelters={shelters}
           volunteers={volunteers}
           members={members}

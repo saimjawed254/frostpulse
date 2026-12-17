@@ -6,7 +6,7 @@
 }
 
 body {
-  background-color: #090b0e;
+  background-color: #051122;
   color: #f4f4f5;
   font-family: var(--font-sans), system-ui, sans-serif;
 }
@@ -16,12 +16,12 @@ body {
   font-variant-numeric: tabular-nums;
 }
 
-/* Crisp obsidian frosted glass with subtle gold hairline */
+/* Crisp midnight-blue frosted glass */
 .fp-glass {
-  background: rgba(11, 13, 17, 0.78);
-  backdrop-filter: blur(16px) saturate(125%);
-  -webkit-backdrop-filter: blur(16px) saturate(125%);
-  border: 1px solid rgba(245, 158, 11, 0.24);
+  background: rgba(5, 14, 28, 0.72);
+  backdrop-filter: blur(16px) saturate(135%);
+  -webkit-backdrop-filter: blur(16px) saturate(135%);
+  border: 1px solid rgba(56, 189, 248, 0.24);
   box-shadow: 0 18px 42px rgba(0, 0, 0, 0.55);
 }
 

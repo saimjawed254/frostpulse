@@ -27,14 +27,29 @@ export default function UserLiveMap({
     if (!containerRef.current || mapRef.current) return;
     const map = new maplibregl.Map({
       container: containerRef.current,
-      style: "https://basemaps.cartocdn.com/gl/dark-matter-gl-style/style.json",
+      style: "https://tiles.openfreemap.org/styles/liberty",
       center: [lon, lat],
-      zoom: 13.4,
+      zoom: 13.6,
       pitch: 0,
       bearing: 0,
       dragRotate: false,
       pitchWithRotate: false,
       touchPitch: false,
+    });
+    map.on("load", () => {
+      for (const layer of map.getStyle()?.layers || []) {
+        try {
+          if (layer.type === "background") map.setPaintProperty(layer.id, "background-color", "#051122");
+          else if (layer.id.includes("water") && layer.type === "fill") map.setPaintProperty(layer.id, "fill-color", "#030c18");
+          else if (layer.type === "line" && (layer.id.includes("road") || layer.id.includes("bridge"))) {
+            const gold = layer.id.includes("motorway") || layer.id.includes("trunk") || layer.id.includes("primary");
+            map.setPaintProperty(layer.id, "line-color", gold ? "#f59e0b" : "#38bdf8");
+            map.setPaintProperty(layer.id, "line-opacity", gold ? 0.85 : 0.35);
+          }
+        } catch {
+          // ignore
+        }
+      }
     });
     map.touchZoomRotate.disableRotation();
     mapRef.current = map;

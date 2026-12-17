@@ -1,3 +1,7 @@
+import {
+  fetchLiveDelhiWeather,
+  type WeatherGridPoint,
+} from "@/lib/weatherApi";
 import { makeMockJudgeUser } from "@/lib/mockData";
 import {
   getNearestForIncident,
@@ -291,7 +295,19 @@ export const api = {
         const res = await request<{ zones: Zone[] }>("/zones");
         return res.zones;
       }
-      return readDb().zones;
+      const db = readDb();
+      const live = await fetchLiveDelhiWeather(db.zones);
+      db.zones = live.zones;
+      writeDb(db);
+      return live.zones;
+    },
+
+    async liveGrid(): Promise<{ zones: Zone[]; gridPoints: WeatherGridPoint[]; source: string }> {
+      const db = readDb();
+      const live = await fetchLiveDelhiWeather(db.zones);
+      db.zones = live.zones;
+      writeDb(db);
+      return live;
     },
   },
 
