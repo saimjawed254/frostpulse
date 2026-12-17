@@ -3,63 +3,72 @@
 
 :root {
   color-scheme: dark;
-  --fp-bg: #0b0d10;
-  --fp-surface: #12151a;
-  --fp-surface-elevated: #171b22;
-  --fp-border: rgba(255, 255, 255, 0.08);
-  --fp-border-strong: rgba(255, 255, 255, 0.14);
 }
 
 body {
-  background-color: #0b0d10;
-  color: #e4e4e7;
-  font-family: var(--font-sans), system-ui, sans-serif;
+  background-color: #061224;
+  color: #e2e8f0;
+  font-family: "Manrope", -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+  font-feature-settings: "tnum" on, "lnum" on;
 }
 
 .font-mono {
-  font-family: var(--font-mono), ui-monospace, SFMono-Regular, monospace;
+  font-family: "JetBrains Mono", ui-monospace, SFMono-Regular, monospace;
   font-variant-numeric: tabular-nums;
 }
 
-/* Matte dark bento card surface (Geospatial Operations C2 style) */
-.fp-bento {
-  background: linear-gradient(180deg, rgba(20, 23, 29, 0.96) 0%, rgba(15, 18, 23, 0.98) 100%);
-  border: 1px solid rgba(255, 255, 255, 0.08);
-  box-shadow: 0 12px 32px rgba(0, 0, 0, 0.45), inset 0 1px 0 rgba(255, 255, 255, 0.04);
-}
-
+/* Borderless translucent frosted glass matching reference UI */
 .fp-glass {
-  background: rgba(14, 17, 22, 0.84);
-  backdrop-filter: blur(14px) saturate(120%);
-  -webkit-backdrop-filter: blur(14px) saturate(120%);
-  border: 1px solid rgba(255, 255, 255, 0.09);
-  box-shadow: 0 16px 40px rgba(0, 0, 0, 0.55);
+  background: rgba(18, 34, 60, 0.44);
+  backdrop-filter: blur(18px) saturate(135%);
+  -webkit-backdrop-filter: blur(18px) saturate(135%);
+  box-shadow: 0 18px 44px rgba(2, 8, 18, 0.38);
 }
 
+/* Slightly darker borderless consolidated left-side glass dock */
+.fp-glass-dock {
+  background: rgba(6, 17, 36, 0.56);
+  backdrop-filter: blur(20px) saturate(140%);
+  -webkit-backdrop-filter: blur(20px) saturate(140%);
+  box-shadow: 0 22px 54px rgba(2, 8, 18, 0.48);
+}
+
+/* Borderless nested cards inside cards — separated by subtle luminance step only */
+.fp-subcard {
+  background: rgba(255, 255, 255, 0.052);
+  backdrop-filter: blur(12px) saturate(125%);
+  -webkit-backdrop-filter: blur(12px) saturate(125%);
+}
+
+/* Warm translucent crimson tint for Alerts/Warning outer panel — borderless */
+.fp-glass-warn {
+  background: linear-gradient(180deg, rgba(64, 24, 30, 0.58) 0%, rgba(16, 28, 48, 0.54) 100%);
+  backdrop-filter: blur(18px) saturate(135%);
+  -webkit-backdrop-filter: blur(18px) saturate(135%);
+  box-shadow: 0 18px 44px rgba(2, 8, 18, 0.42);
+}
+
+/* High-urgency ISO 3864 Danger glass card for ongoing active emergency */
+.fp-glass-emergency {
+  background: linear-gradient(135deg, rgba(127, 29, 29, 0.80) 0%, rgba(24, 10, 18, 0.88) 100%);
+  backdrop-filter: blur(18px) saturate(140%);
+  -webkit-backdrop-filter: blur(18px) saturate(140%);
+  box-shadow: 0 14px 38px rgba(239, 68, 68, 0.28), 0 18px 44px rgba(2, 8, 18, 0.48);
+}
+
+/* Inner warning sub-card surface matching reference Warning panel */
+.fp-subcard-warn {
+  background: rgba(175, 58, 62, 0.16);
+}
+
+/* Clean scrollable areas with zero ugly OS scrollbars or horizontal bleed */
+.fp-scroll {
+  overflow-x: hidden;
+  scrollbar-width: none;
+  -ms-overflow-style: none;
+}
 .fp-scroll::-webkit-scrollbar {
-  width: 4px;
-  height: 4px;
-}
-.fp-scroll::-webkit-scrollbar-track {
-  background: transparent;
-}
-.fp-scroll::-webkit-scrollbar-thumb {
-  background: rgba(255, 255, 255, 0.14);
-  border-radius: 999px;
-}
-.fp-scroll::-webkit-scrollbar-thumb:hover {
-  background: rgba(255, 255, 255, 0.25);
-}
-
-/* Suppress bright default MapLibre widgets */
-.maplibregl-ctrl-attrib {
-  background: rgba(11, 13, 16, 0.72) !important;
-  color: #71717a !important;
-  font-size: 9px !important;
-  border-radius: 6px !important;
-}
-.maplibregl-ctrl-attrib a {
-  color: #a1a1aa !important;
+  display: none;
 }
 
 @keyframes fpSpinSlow {
@@ -69,4 +78,31 @@ body {
 
 .fp-reticle-spin {
   animation: fpSpinSlow 9s linear infinite;
+}
+
+@keyframes fpThreadFlow {
+  0% { stroke-dashoffset: 64; }
+  100% { stroke-dashoffset: 0; }
+}
+
+@keyframes fpOrbBreathe {
+  0%, 100% { transform: scale(1); opacity: 0.72; }
+  50% { transform: scale(1.09); opacity: 1; }
+}
+
+.fp-thread-flow {
+  stroke-dasharray: 5 27;
+  animation: fpThreadFlow 2.8s linear infinite;
+}
+
+.fp-orb-breathe {
+  transform-box: fill-box;
+  transform-origin: center;
+  animation: fpOrbBreathe 3.8s ease-in-out infinite;
+}
+
+.fp-corona-spin {
+  transform-box: fill-box;
+  transform-origin: center;
+  animation: fpSpinSlow 24s linear infinite;
 }
