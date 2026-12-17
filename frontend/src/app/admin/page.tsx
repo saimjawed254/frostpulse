@@ -3,9 +3,9 @@
 import dynamic from "next/dynamic";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { useRouter } from "next/navigation";
-import { X } from "lucide-react";
 import DotMatrixChart from "@/components/DotMatrixChart";
-import HierarchyGraph from "@/components/HierarchyGraph";
+import ThermalDropTree from "@/components/ThermalDropTree";
+import ZoomableCard from "@/components/ZoomableCard";
 import { api, loadStoredUser } from "@/lib/apiClient";
 import { makeMockJudgeUser } from "@/lib/mockData";
 import { connectRealtime } from "@/lib/wsClient";
@@ -24,6 +24,8 @@ import {
 
 const DelhiTacticalMap = dynamic(() => import("@/components/DelhiTacticalMap"), { ssr: false });
 
+type CardId = "THERMAL" | "REQUESTS" | "STATS" | "CAMPS" | null;
+
 export default function AdminCommandCenterPage() {
   const router = useRouter();
   const [adminUser, setAdminUser] = useState<UserProfile>(() => {
@@ -31,14 +33,18 @@ export default function AdminCommandCenterPage() {
     return stored && stored.role === "admin" ? stored : makeMockJudgeUser("admin", "HQ", null);
   });
 
-  const [viewMode, setViewMode] = useState<"MAP" | "HIERARCHY">("MAP");
   const [zones, setZones] = useState<Zone[]>([]);
   const [shelters, setShelters] = useState<Shelter[]>([]);
   const [volunteers, setVolunteers] = useState<MapVolunteer[]>([]);
   const [members, setMembers] = useState<MapMemberPin[]>([]);
   const [incidents, setIncidents] = useState<Incident[]>([]);
+  const [allIncidents, setAllIncidents] = useState<Incident[]>([]);
+
+  const [expandedCard, setExpandedCard] = useState<CardId>(null);
   const [selectedIncident, setSelectedIncident] = useState<Incident | null>(null);
-  const [selectedZone, setSelectedZone] = useState<Zone | null>(null);
+  const [focusCoords, setFocusCoords] = useState<{ lat: number; lon: number; zoom: number } | null>(
+    null
+  );
   const [nearest, setNearest] = useState<{ volunteers: NearestVolunteer[]; shelters: Shelter[] }>({
     volunteers: [],
     shelters: [],
@@ -46,28 +52,35 @@ export default function AdminCommandCenterPage() {
   const [selectedVolunteerId, setSelectedVolunteerId] = useState("");
   const [selectedShelterId, setSelectedShelterId] = useState("");
   const [reliefItemsText, setReliefItemsText] = useState("2 Thermal Blankets, BP Med Kit");
-  const [simOpen, setSimOpen] = useState(false);
   const [simZoneId, setSimZoneId] = useState("zone_jahangirpuri");
-  const [leftTab, setLeftTab] = useState<"INCIDENTS" | "WARDS">("INCIDENTS");
+
+  // Animated drop-in notification banners inside individual mini-cards
+  const [cardNotice, setCardNotice] = useState<Partial<Record<Exclude<CardId, null>, string>>>({});
+
+  const pushNotice = useCallback((card: Exclude<CardId, null>, text: string) => {
+    setCardNotice((prev) => ({ ...prev, [card]: text }));
+    setTimeout(() => {
+      setCardNotice((prev) => ({ ...prev, [card]: undefined }));
+    }, 4500);
+  }, []);
 
   const refreshAll = useCallback(async () => {
-    const [z, s, v, m, inc] = await Promise.all([
+    const [z, s, v, m, activeInc, allInc] = await Promise.all([
       api.zones.list(),
       api.shelters.list(),
       api.volunteers.list(),
       api.members.list(),
       api.incidents.list("ACTIVE"),
+      api.incidents.list("ALL"),
     ]);
     setZones(z);
     setShelters(s);
     setVolunteers(v);
     setMembers(m);
-    setIncidents(inc);
+    setIncidents(activeInc);
+    setAllIncidents(allInc);
     setSelectedIncident((prev) =>
-      prev ? inc.find((i) => i.incidentId === prev.incidentId) || prev : null
-    );
-    setSelectedZone((prev) =>
-      prev ? z.find((zn) => zn.zoneId === prev.zoneId) || prev : z[0] ?? null
+      prev ? allInc.find((i) => i.incidentId === prev.incidentId) || prev : activeInc[0] ?? null
     );
   }, []);
 
@@ -75,17 +88,32 @@ export default function AdminCommandCenterPage() {
     refreshAll();
     return connectRealtime(
       { userId: adminUser.userId, role: "admin" },
-      () => refreshAll(),
+      (msg) => {
+        refreshAll();
+        if (msg.event === "SOS_CREATED") {
+          const inc = msg.payload as Incident;
+          pushNotice("REQUESTS", `NEW ${inc?.type || "SOS"} · ${inc?.zoneName || ""}`);
+        } else if (msg.event === "ESCALATION_2KM") {
+          pushNotice("REQUESTS", "ESCALATED TO 2KM BROADCAST");
+        } else if (msg.event === "ZONE_ALERT") {
+          const z = msg.payload as Zone;
+          pushNotice("THERMAL", `COLD-SNAP ${z?.name || ""} ${z?.deltaT6h ?? ""}°C`);
+        } else if (msg.event === "CAMP_TASK_ASSIGNED") {
+          pushNotice("CAMPS", "NEW CAMP RELIEF ORDER");
+        }
+      },
       refreshAll
     );
-  }, [adminUser.userId, refreshAll]);
+  }, [adminUser.userId, refreshAll, pushNotice]);
 
-  async function openIncident(inc: Incident) {
+  async function selectIncident(inc: Incident, expandRequests = false) {
     setSelectedIncident(inc);
+    setFocusCoords({ lat: inc.lat, lon: inc.lon, zoom: 13.4 });
     const data = await api.incidents.nearest(inc.incidentId);
     setNearest(data);
     setSelectedVolunteerId(data.volunteers[0]?.userId ?? "");
     setSelectedShelterId(data.shelters[0]?.shelterId ?? "");
+    if (expandRequests) setExpandedCard("REQUESTS");
   }
 
   async function handleAssign() {
@@ -102,17 +130,15 @@ export default function AdminCommandCenterPage() {
     await refreshAll();
   }
 
-  async function handleCampStatus(campStatus: CampStatus) {
-    if (!selectedIncident) return;
-    const updated = await api.incidents.updateCampStatus(selectedIncident.incidentId, { campStatus });
-    setSelectedIncident(updated);
+  async function handleCampStatus(incId: string, campStatus: CampStatus) {
+    const updated = await api.incidents.updateCampStatus(incId, { campStatus });
+    if (selectedIncident?.incidentId === incId) setSelectedIncident(updated);
     await refreshAll();
   }
 
-  async function handleRequestBackup() {
-    if (!selectedIncident) return;
+  async function handleRequestBackup(incId: string) {
     const updated = await api.incidents.requestBackup(
-      selectedIncident.incidentId,
+      incId,
       `Backup requested by ${adminUser.adminTier} (${adminUser.scopeId})`
     );
     setSelectedIncident(updated);
@@ -123,581 +149,436 @@ export default function AdminCommandCenterPage() {
     const res = await api.auth.judgeLogin("admin", tier, scopeId);
     setAdminUser(res.user);
     setSelectedIncident(null);
-  }
-
-  async function triggerColdSnap() {
-    await api.simulator.triggerColdSnap({
-      zoneId: simZoneId,
-      tempDropC: 11.4,
-      newTempC: 6.4,
-      visibilityM: 90,
-      triggerSeniorCheckins: true,
-    });
-    setSimOpen(false);
-    await refreshAll();
-  }
-
-  async function resetDemo() {
-    await api.simulator.reset();
-    setSelectedIncident(null);
-    setSimOpen(false);
-    await refreshAll();
+    if (tier === "WARD" && scopeId) {
+      const z = zones.find((zn) => zn.zoneId === scopeId);
+      if (z) setFocusCoords({ lat: z.lat, lon: z.lon, zoom: 12.2 });
+    } else if (tier === "CAMP" && scopeId) {
+      const s = shelters.find((sh) => sh.shelterId === scopeId);
+      if (s) setFocusCoords({ lat: s.lat, lon: s.lon, zoom: 13.5 });
+    } else {
+      setFocusCoords({ lat: 28.65, lon: 77.14, zoom: 10.7 });
+    }
   }
 
   const criticalCount = useMemo(
     () => zones.filter((z) => z.riskLevel === "CRITICAL").length,
     [zones]
   );
-  const readyVolunteers = useMemo(
-    () => volunteers.filter((v) => v.available).length,
+  const readyDrivers = useMemo(
+    () => volunteers.filter((v) => v.unitRole === "RELIEF_DRIVER").length,
     [volunteers]
   );
-
-  // Live execution tape entries derived from actual incident timelines
-  const liveTape = useMemo(
-    () =>
-      incidents
-        .flatMap((inc) =>
-          inc.timeline.map((t) => ({
-            id: `${inc.incidentId}_${t.event}`,
-            code: inc.incidentId.toUpperCase(),
-            event: t.event,
-            detail: t.detail,
-            severity: inc.triage.severityScore,
-          }))
-        )
-        .slice(-6)
-        .reverse(),
-    [incidents]
+  const totalOpenBeds = useMemo(
+    () => shelters.reduce((acc, s) => acc + s.bedsOpen, 0),
+    [shelters]
+  );
+  const totalOpenBlankets = useMemo(
+    () => shelters.reduce((acc, s) => acc + s.blanketsOpen, 0),
+    [shelters]
   );
 
-  const inspectedZone =
-    zones.find((z) => z.zoneId === selectedIncident?.zoneId) || selectedZone || zones[0];
-
   return (
-    <div className="relative h-screen w-screen overflow-hidden bg-[#060507] text-stone-100">
-      {/* FULL-PAGE BACKGROUND: 2D DELHI MAP OR CURVED BEZIER HIERARCHY GRAPH */}
+    <div className="relative h-screen w-screen overflow-hidden bg-[#08090b] text-stone-100">
+      {/* FULL-SCREEN PROGRESSIVE-ZOOM GRAYSCALE + DAMPENED HEATMAP DELHI MAP */}
       <div className="fixed inset-0 z-0">
-        {viewMode === "MAP" ? (
-          <DelhiTacticalMap
-            adminUser={adminUser}
-            zones={zones}
-            shelters={shelters}
-            volunteers={volunteers}
-            members={members}
-            incidents={incidents}
-            selectedIncidentId={selectedIncident?.incidentId ?? null}
-            onSelectIncident={openIncident}
-            onSelectZone={(z) => {
-              setSelectedZone(z);
-              setSimZoneId(z.zoneId);
-            }}
-            onSelectShelter={() => {}}
-          />
-        ) : (
-          <HierarchyGraph
-            adminUser={adminUser}
-            zones={zones}
-            shelters={shelters}
-            volunteers={volunteers}
-            members={members}
-            incidents={incidents}
-            selectedIncidentId={selectedIncident?.incidentId ?? null}
-            onSelectIncident={openIncident}
-            onSelectZone={(z) => {
-              setSelectedZone(z);
-              setSelectedIncident(null);
-            }}
-          />
-        )}
+        <DelhiTacticalMap
+          adminUser={adminUser}
+          zones={zones}
+          shelters={shelters}
+          volunteers={volunteers}
+          members={members}
+          incidents={incidents}
+          selectedIncidentId={selectedIncident?.incidentId ?? null}
+          focusCoords={focusCoords}
+          onSelectIncident={(inc) => selectIncident(inc, true)}
+          onSelectZone={(z) => setSimZoneId(z.zoneId)}
+        />
       </div>
 
-      {/* TOP FLOATING FROSTED-GLASS HEADER (Image 2 Style) */}
-      <header className="fp-glass fixed left-3 right-3 top-3 z-30 flex flex-wrap items-center justify-between gap-3 rounded-2xl px-4 py-2.5">
-        <div className="flex items-center gap-3">
-          <div className="flex items-center gap-2">
-            <span className="h-2.5 w-2.5 rounded-full bg-amber-400 shadow-[0_0_8px_rgba(251,191,36,0.75)]" />
-            <span className="text-sm font-bold tracking-wide text-stone-100">
-              FrostPulse <span className="font-mono text-[11px] font-normal text-amber-300/90">// NCT DELHI</span>
-            </span>
-          </div>
+      {/* CARD 1 (TOP-LEFT MINI -> ZOOM): WARD THERMAL DROP TREE */}
+      <ZoomableCard
+        title="WARD THERMAL DROP TREE (HIGHEST DROP TOP)"
+        cornerClass="top-3 left-3"
+        width={760}
+        height={475}
+        miniScale={0.33}
+        isExpanded={expandedCard === "THERMAL"}
+        onExpand={() => setExpandedCard("THERMAL")}
+        onCollapse={() => setExpandedCard(null)}
+        notificationText={cardNotice.THERMAL}
+        accentColor="amber"
+      >
+        <ThermalDropTree
+          zones={zones}
+          shelters={shelters}
+          adminUser={adminUser}
+          onFocusZone={(z) => {
+            setFocusCoords({ lat: z.lat, lon: z.lon, zoom: 12.2 });
+            setExpandedCard(null);
+          }}
+          onTriggerCheckin={async (zoneId) => {
+            await api.checkins.trigger(zoneId);
+            await refreshAll();
+          }}
+        />
+      </ZoomableCard>
 
-          {/* Primary View Mode Switcher */}
-          <div className="flex rounded-xl border border-amber-500/25 bg-black/40 p-0.5 font-mono text-[10px]">
-            <button
-              onClick={() => setViewMode("MAP")}
-              className={`rounded-lg px-3 py-1 font-semibold transition ${
-                viewMode === "MAP"
-                  ? "bg-amber-500/25 text-amber-200 shadow-inner"
-                  : "text-stone-400 hover:text-stone-200"
-              }`}
-            >
-              2D MAP
-            </button>
-            <button
-              onClick={() => setViewMode("HIERARCHY")}
-              className={`rounded-lg px-3 py-1 font-semibold transition ${
-                viewMode === "HIERARCHY"
-                  ? "bg-red-500/25 text-red-200 shadow-inner"
-                  : "text-stone-400 hover:text-stone-200"
-              }`}
-            >
-              HIERARCHY
-            </button>
-          </div>
-        </div>
-
-        {/* Clean Tabular Telemetry Strip */}
-        <div className="hidden items-center gap-6 font-mono text-[11px] xl:flex">
-          <div>
-            <span className="text-stone-400">ACTIVE SOS </span>
-            <span className="font-bold text-red-400">{String(incidents.length).padStart(2, "0")}</span>
-          </div>
-          <div>
-            <span className="text-stone-400">CRITICAL ZONES </span>
-            <span className="font-bold text-amber-400">{String(criticalCount).padStart(2, "0")}</span>
-          </div>
-          <div>
-            <span className="text-stone-400">UNITS READY </span>
-            <span className="font-bold text-amber-200">{String(readyVolunteers).padStart(2, "0")}</span>
-          </div>
-          <div>
-            <span className="text-stone-400">SCOPE </span>
-            <span className="font-bold text-stone-200">{adminUser.adminTier || "HQ"}</span>
-          </div>
-        </div>
-
-        {/* Right Controls */}
-        <div className="flex items-center gap-2 font-mono text-[11px]">
-          <select
-            aria-label="Jurisdiction Scope"
-            value={`${adminUser.adminTier || "HQ"}:${adminUser.scopeId || ""}`}
-            onChange={(e) => {
-              const [tier, id] = e.target.value.split(":");
-              switchScope(tier as AdminTier, id || null);
-            }}
-            className="rounded-xl border border-amber-500/25 bg-[#0d0a08]/90 px-3 py-1.5 text-[11px] text-amber-100 focus:border-amber-400 focus:outline-none"
-          >
-            <option value="HQ:">HQ // ALL DELHI</option>
-            <option value="WARD:zone_jahangirpuri">WARD // JAHANGIRPURI</option>
-            <option value="WARD:zone_kashmere_gate">WARD // KASHMERE GATE</option>
-            <option value="CAMP:shl_01">CAMP // RAIN BASERA #14</option>
-          </select>
-
-          {adminUser.adminTier === "HQ" && (
-            <button
-              onClick={() => setSimOpen(true)}
-              className="rounded-xl border border-red-500/45 bg-red-500/15 px-3 py-1.5 font-semibold text-red-200 transition hover:bg-red-500/25"
-            >
-              + Cold-Snap Sim
-            </button>
-          )}
-          <button
-            onClick={() => router.push("/app")}
-            className="rounded-xl border border-stone-700/80 bg-black/40 px-3 py-1.5 text-stone-300 transition hover:border-amber-500/40 hover:text-white"
-          >
-            Mobile PWA
-          </button>
-        </div>
-      </header>
-
-      {/* LEFT FLOATING FROSTED-GLASS RAIL (Incident Queue + Wards + Execution Tape) */}
-      <aside className="fp-glass fixed bottom-16 left-3 top-[70px] z-20 flex w-[290px] flex-col overflow-hidden rounded-2xl">
-        <div className="flex border-b border-amber-500/15 font-mono text-[10px] font-semibold tracking-wider">
-          <button
-            onClick={() => setLeftTab("INCIDENTS")}
-            className={`flex-1 py-2.5 transition ${
-              leftTab === "INCIDENTS"
-                ? "border-b-2 border-red-500 bg-red-500/10 text-red-200"
-                : "text-stone-400 hover:text-stone-200"
-            }`}
-          >
-            ACTIVE ({incidents.length})
-          </button>
-          <button
-            onClick={() => setLeftTab("WARDS")}
-            className={`flex-1 py-2.5 transition ${
-              leftTab === "WARDS"
-                ? "border-b-2 border-amber-400 bg-amber-500/10 text-amber-200"
-                : "text-stone-400 hover:text-stone-200"
-            }`}
-          >
-            WARDS ({zones.length})
-          </button>
-        </div>
-
-        <div className="fp-scroll flex-1 overflow-y-auto divide-y divide-stone-800/70">
-          {leftTab === "INCIDENTS"
-            ? incidents.map((inc) => {
-                const inScope = isInJurisdiction(
-                  { zoneId: inc.zoneId, targetShelterId: inc.targetShelterId ?? undefined },
-                  adminUser
-                );
-                const selected = selectedIncident?.incidentId === inc.incidentId;
-                return (
-                  <button
-                    key={inc.incidentId}
-                    disabled={!inScope}
-                    onClick={() => openIncident(inc)}
-                    className={`w-full px-3.5 py-2.5 text-left transition ${
-                      !inScope
-                        ? "cursor-not-allowed opacity-30"
-                        : selected
-                        ? "bg-red-500/15"
-                        : "hover:bg-amber-500/[0.06]"
-                    }`}
-                  >
-                    <div className="flex items-center justify-between font-mono text-[10px]">
-                      <span className={inc.type === "SOS" ? "font-bold text-red-400" : "font-bold text-amber-300"}>
-                        {inc.type} · {inc.incidentId.toUpperCase()}
-                      </span>
-                      <span className="text-stone-300">SEV {inc.triage.severityScore}/10</span>
-                    </div>
-                    <div className="mt-1 text-xs font-medium text-stone-100">{inc.reporterName}</div>
-                    <div className="mt-0.5 flex items-center justify-between font-mono text-[10px] text-stone-400">
-                      <span>{inc.zoneName}</span>
-                      <span>{inc.status}</span>
-                    </div>
-                  </button>
-                );
-              })
-            : zones.map((z) => {
-                const inScope =
-                  adminUser.adminTier === "CAMP"
-                    ? shelters.some((s) => s.shelterId === adminUser.scopeId && s.zoneId === z.zoneId)
-                    : isInJurisdiction({ zoneId: z.zoneId }, adminUser);
-                return (
-                  <button
-                    key={z.zoneId}
-                    disabled={!inScope}
-                    onClick={() => {
-                      setSelectedZone(z);
-                      setSelectedIncident(null);
-                    }}
-                    className={`flex w-full items-center justify-between px-3.5 py-2 text-left transition ${
-                      inScope ? "hover:bg-amber-500/[0.06]" : "cursor-not-allowed opacity-30"
-                    }`}
-                  >
-                    <div>
-                      <div className="font-mono text-[11px] font-semibold text-stone-200">
-                        {z.wardCode} · {z.name}
-                      </div>
-                      <div className="font-mono text-[10px] text-stone-400">
-                        ΔT {z.deltaT6h}°C · FOG {z.visibilityM}m
-                      </div>
-                    </div>
-                    <span
-                      className={`font-mono text-xs font-bold ${
-                        z.riskLevel === "CRITICAL" ? "text-red-400" : "text-amber-300"
-                      }`}
-                    >
-                      {z.tempC}°C
+      {/* CARD 2 (BOTTOM-LEFT MINI -> ZOOM): ACTIVE & RECENT REQUESTS + DISPATCH */}
+      <ZoomableCard
+        title={`ACTIVE & RECENT REQUESTS (${incidents.length} LIVE)`}
+        cornerClass="bottom-3 left-3"
+        width={780}
+        height={495}
+        miniScale={0.33}
+        isExpanded={expandedCard === "REQUESTS"}
+        onExpand={() => setExpandedCard("REQUESTS")}
+        onCollapse={() => setExpandedCard(null)}
+        notificationText={cardNotice.REQUESTS}
+        accentColor="red"
+      >
+        <div className="grid h-full grid-cols-12 gap-4">
+          {/* Request List */}
+          <div className="col-span-5 space-y-2 overflow-y-auto pr-1 fp-scroll">
+            {allIncidents.map((inc) => {
+              const inScope = isInJurisdiction(
+                { zoneId: inc.zoneId, targetShelterId: inc.targetShelterId ?? undefined },
+                adminUser
+              );
+              const selected = selectedIncident?.incidentId === inc.incidentId;
+              return (
+                <button
+                  key={inc.incidentId}
+                  disabled={!inScope}
+                  onClick={() => selectIncident(inc, false)}
+                  className={`w-full rounded-xl border p-3 text-left transition ${
+                    !inScope
+                      ? "cursor-not-allowed border-stone-800/50 opacity-30"
+                      : selected
+                      ? "border-red-500 bg-red-950/35"
+                      : "border-stone-800 bg-black/45 hover:border-amber-500/40"
+                  }`}
+                >
+                  <div className="flex items-center justify-between font-mono text-[10px]">
+                    <span className={inc.type === "SOS" ? "font-bold text-red-400" : "font-bold text-amber-300"}>
+                      {inc.type} · {inc.incidentId.toUpperCase()}
                     </span>
-                  </button>
-                );
-              })}
-        </div>
-
-        {/* Image-3 Style Compact Execution Tape */}
-        <div className="border-t border-amber-500/20 bg-black/35 px-3 py-2 font-mono text-[9.5px]">
-          <div className="mb-1 text-[9px] font-bold tracking-wider text-amber-400">
-            LIVE EXECUTION TAPE
-          </div>
-          <div className="space-y-1 text-stone-400">
-            {liveTape.slice(0, 3).map((item) => (
-              <div key={item.id} className="truncate">
-                <span className={item.severity >= 8 ? "text-red-400" : "text-amber-300"}>
-                  {item.code}
-                </span>{" "}
-                · {item.event}
-              </div>
-            ))}
-          </div>
-        </div>
-      </aside>
-
-      {/* RIGHT FLOATING FROSTED-GLASS INSPECTOR PANEL (Image 2 Style) */}
-      {(selectedIncident || viewMode === "HIERARCHY") && (
-        <aside className="fp-glass fp-scroll fixed bottom-16 right-3 top-[70px] z-20 flex w-[350px] flex-col overflow-y-auto rounded-2xl p-4">
-          {selectedIncident ? (
-            <>
-              <div className="flex items-start justify-between border-b border-amber-500/15 pb-3">
-                <div>
-                  <span className="rounded-md border border-red-500/40 bg-red-500/15 px-2 py-0.5 font-mono text-[10px] font-semibold text-red-300">
-                    {selectedIncident.type} // {selectedIncident.status}
-                  </span>
-                  <h3 className="mt-2 text-lg font-bold leading-snug text-stone-100">
-                    {selectedIncident.reporterName}
-                  </h3>
-                  <p className="mt-0.5 font-mono text-[11px] text-stone-400">
-                    {selectedIncident.zoneName} · {selectedIncident.notes}
-                  </p>
-                </div>
-                <button
-                  onClick={() => setSelectedIncident(null)}
-                  className="rounded-lg p-1 text-stone-400 hover:bg-white/10 hover:text-white"
-                  aria-label="Close Inspector"
-                >
-                  <X className="h-4 w-4" />
+                    <span className="text-stone-300">SEV {inc.triage.severityScore}/10</span>
+                  </div>
+                  <div className="mt-1 text-xs font-bold text-white">{inc.reporterName}</div>
+                  <div className="mt-0.5 flex justify-between font-mono text-[10px] text-stone-400">
+                    <span>{inc.zoneName}</span>
+                    <span>{inc.status}</span>
+                  </div>
                 </button>
-              </div>
+              );
+            })}
+          </div>
 
-              {/* Image-2 Style Dot-Matrix Telemetry Block */}
-              <div className="my-3 rounded-xl border border-amber-500/20 bg-black/35 p-3">
-                <div className="flex items-center justify-between font-mono text-[10px] text-stone-400">
-                  <span>THERMAL & SEVERITY INDEX</span>
-                  <span className="rounded border border-amber-500/30 px-1.5 py-0.5 text-amber-300">
-                    {inspectedZone?.riskLevel || "CRITICAL"}
-                  </span>
-                </div>
-                <div className="mt-2 flex items-end justify-between">
+          {/* Selected Request Detail + Dispatch */}
+          <div className="col-span-7 overflow-y-auto rounded-xl border border-stone-800 bg-black/40 p-4 fp-scroll">
+            {!selectedIncident ? (
+              <p className="text-xs text-stone-400">Select a request to view details and assign responders.</p>
+            ) : (
+              <div className="space-y-3">
+                <div className="flex items-start justify-between border-b border-stone-800 pb-2.5">
                   <div>
-                    <div className="font-mono text-2xl font-bold text-stone-100">
-                      {selectedIncident.triage.severityScore}
-                      <span className="text-sm text-stone-400">/10</span>
+                    <div className="font-mono text-[10px] font-bold text-red-400">
+                      {selectedIncident.type} // {selectedIncident.status}
                     </div>
-                    <div className="font-mono text-[10px] text-red-400">
-                      ΔT {inspectedZone?.deltaT6h ?? -11.4}°C (6h)
-                    </div>
+                    <h3 className="text-base font-bold text-white">{selectedIncident.reporterName}</h3>
+                    <p className="text-xs text-stone-400">{selectedIncident.notes}</p>
                   </div>
-                  <DotMatrixChart
-                    values={inspectedZone?.tempHistory6h || [18, 15, 13, 10, 8, 6]}
-                    accent={selectedIncident.triage.severityScore >= 8 ? "red" : "gold"}
-                  />
-                </div>
-              </div>
-
-              {/* 2x2 Crisp Summary Grid */}
-              <div className="grid grid-cols-2 gap-2 font-mono text-[11px]">
-                <div className="rounded-xl border border-stone-800/90 bg-black/25 p-2.5">
-                  <div className="text-base font-bold text-amber-300">
-                    {inspectedZone?.visibilityM ?? 95}m
-                  </div>
-                  <div className="text-[10px] text-stone-400">Fog Visibility</div>
-                </div>
-                <div className="rounded-xl border border-stone-800/90 bg-black/25 p-2.5">
-                  <div className="text-base font-bold text-stone-100">
-                    {selectedIncident.campStatus}
-                  </div>
-                  <div className="text-[10px] text-stone-400">Camp Handoff</div>
-                </div>
-              </div>
-
-              {selectedIncident.photoUrl && (
-                <div className="mt-3 overflow-hidden rounded-xl border border-stone-800">
-                  <img
-                    src={selectedIncident.photoUrl}
-                    alt="Bystander report"
-                    className="h-28 w-full object-cover"
-                  />
-                </div>
-              )}
-
-              {/* Bedrock Clinical Triage */}
-              <div className="mt-3 border-t border-amber-500/15 pt-3">
-                <div className="font-mono text-[10px] font-semibold text-amber-300">
-                  BEDROCK CLINICAL TRIAGE
-                </div>
-                <p className="mt-1 text-xs leading-relaxed text-stone-300">
-                  {selectedIncident.triage.rationale}
-                </p>
-                <ul className="mt-2 space-y-1 font-mono text-[10.5px] text-stone-400">
-                  {selectedIncident.triage.checklist.map((item, idx) => (
-                    <li key={idx}>0{idx + 1}. {item}</li>
-                  ))}
-                </ul>
-              </div>
-
-              {/* HQ / Ward Dispatch Controls */}
-              {(adminUser.adminTier === "HQ" || adminUser.adminTier === "WARD") && (
-                <div className="mt-3 space-y-2 border-t border-amber-500/15 pt-3 font-mono text-[11px]">
-                  <div className="text-[10px] font-semibold text-amber-300">
-                    ASSIGN RESPONDER & CAMP
-                  </div>
-                  <select
-                    value={selectedVolunteerId}
-                    onChange={(e) => setSelectedVolunteerId(e.target.value)}
-                    className="w-full rounded-lg border border-stone-700 bg-[#0d0a08] px-2.5 py-1.5 text-[11px] focus:border-amber-400 focus:outline-none"
-                  >
-                    {nearest.volunteers.map((v) => (
-                      <option key={v.userId} value={v.userId}>
-                        {v.name} — {v.distanceM}m ({v.etaMin}m ETA)
-                      </option>
-                    ))}
-                  </select>
-                  <select
-                    value={selectedShelterId}
-                    onChange={(e) => setSelectedShelterId(e.target.value)}
-                    className="w-full rounded-lg border border-stone-700 bg-[#0d0a08] px-2.5 py-1.5 text-[11px] focus:border-amber-400 focus:outline-none"
-                  >
-                    <option value="">No Camp Order</option>
-                    {nearest.shelters.map((s) => (
-                      <option key={s.shelterId} value={s.shelterId}>
-                        {s.name} ({s.distanceM}m)
-                      </option>
-                    ))}
-                  </select>
-                  <input
-                    value={reliefItemsText}
-                    onChange={(e) => setReliefItemsText(e.target.value)}
-                    className="w-full rounded-lg border border-stone-700 bg-[#0d0a08] px-2.5 py-1.5 text-[11px] focus:border-amber-400 focus:outline-none"
-                  />
                   <button
-                    onClick={handleAssign}
-                    className="w-full rounded-xl border border-amber-400/60 bg-amber-500/20 py-2 font-semibold text-amber-200 transition hover:bg-amber-500/30"
+                    onClick={() => {
+                      setFocusCoords({ lat: selectedIncident.lat, lon: selectedIncident.lon, zoom: 13.8 });
+                      setExpandedCard(null);
+                    }}
+                    className="rounded-lg border border-stone-700 px-2.5 py-1 font-mono text-[10px] text-amber-300"
                   >
-                    Assign & Notify Camp
+                    Locate on Map
                   </button>
                 </div>
-              )}
 
-              {/* Camp Desk Handoff */}
-              {(adminUser.adminTier === "CAMP" || adminUser.adminTier === "HQ") &&
-                selectedIncident.targetShelterId && (
-                  <div className="mt-3 space-y-2 border-t border-amber-500/15 pt-3 font-mono text-[10px]">
-                    <div className="text-amber-300">
-                      CAMP HANDOFF ({selectedIncident.campStatus})
-                    </div>
-                    <div className="grid grid-cols-3 gap-1.5">
-                      {(["PREPARING", "HANDED_OVER", "ARRIVED"] as CampStatus[]).map((st) => (
-                        <button
-                          key={st}
-                          onClick={() => handleCampStatus(st)}
-                          className="rounded-lg border border-amber-500/35 bg-amber-500/10 py-1.5 font-semibold text-amber-200 hover:bg-amber-500/25"
-                        >
-                          {st.replace("_", " ")}
-                        </button>
-                      ))}
-                    </div>
+                <div className="rounded-lg border border-stone-800 bg-black/45 p-2.5">
+                  <div className="font-mono text-[10px] font-bold text-amber-300">
+                    BEDROCK TRIAGE & CHECKLIST
                   </div>
-                )}
-
-              {adminUser.adminTier !== "HQ" && (
-                <button
-                  onClick={handleRequestBackup}
-                  className="mt-3 w-full rounded-xl border border-red-500/45 bg-red-500/15 py-2 font-mono text-[10.5px] font-semibold text-red-200"
-                >
-                  Request HQ Backup
-                </button>
-              )}
-
-              {(adminUser.adminTier === "HQ" || adminUser.adminTier === "WARD") && (
-                <button
-                  onClick={async () => {
-                    await api.checkins.trigger(selectedIncident.zoneId);
-                    await refreshAll();
-                  }}
-                  className="mt-2 w-full rounded-xl border border-amber-500/35 bg-amber-500/10 py-2 font-mono text-[10.5px] font-semibold text-amber-200 hover:bg-amber-500/20"
-                >
-                  Trigger Senior Check-In ({selectedIncident.zoneName})
-                </button>
-              )}
-            </>
-          ) : (
-            inspectedZone && (
-              <>
-                <div className="border-b border-amber-500/15 pb-3">
-                  <span className="rounded-md border border-amber-500/35 bg-amber-500/15 px-2 py-0.5 font-mono text-[10px] font-semibold text-amber-300">
-                    WARD // {inspectedZone.wardCode}
-                  </span>
-                  <h3 className="mt-2 text-lg font-bold text-stone-100">{inspectedZone.name}</h3>
-                  <p className="font-mono text-[11px] text-stone-400">
-                    Select any incident node on the Bezier tree or 2D map to dispatch.
-                  </p>
-                </div>
-
-                <div className="my-3 rounded-xl border border-amber-500/20 bg-black/35 p-3">
-                  <div className="flex items-center justify-between font-mono text-[10px] text-stone-400">
-                    <span>6-HOUR THERMAL DROP</span>
-                    <span className="text-red-400">{inspectedZone.deltaT6h}°C</span>
-                  </div>
-                  <div className="mt-2 flex items-end justify-between">
-                    <div className="font-mono text-2xl font-bold text-amber-300">
-                      {inspectedZone.tempC}°C
-                    </div>
-                    <DotMatrixChart
-                      values={inspectedZone.tempHistory6h}
-                      accent={inspectedZone.riskLevel === "CRITICAL" ? "red" : "gold"}
-                    />
-                  </div>
-                </div>
-
-                <div className="grid grid-cols-2 gap-2 font-mono text-[11px]">
-                  <div className="rounded-xl border border-stone-800/90 bg-black/25 p-2.5">
-                    <div className="text-base font-bold text-stone-100">
-                      {inspectedZone.visibilityM}m
-                    </div>
-                    <div className="text-[10px] text-stone-400">Visibility</div>
-                  </div>
-                  <div className="rounded-xl border border-stone-800/90 bg-black/25 p-2.5">
-                    <div className="text-base font-bold text-red-400">
-                      {inspectedZone.activeIncidentCount}
-                    </div>
-                    <div className="text-[10px] text-stone-400">Active Incidents</div>
-                  </div>
+                  <p className="mt-1 text-xs text-stone-300">{selectedIncident.triage.rationale}</p>
+                  <ul className="mt-1.5 space-y-0.5 font-mono text-[10px] text-stone-400">
+                    {selectedIncident.triage.checklist.map((c, idx) => (
+                      <li key={idx}>0{idx + 1}. {c}</li>
+                    ))}
+                  </ul>
                 </div>
 
                 {(adminUser.adminTier === "HQ" || adminUser.adminTier === "WARD") && (
-                  <button
-                    onClick={async () => {
-                      await api.checkins.trigger(inspectedZone.zoneId);
-                      await refreshAll();
-                    }}
-                    className="mt-3 w-full rounded-xl border border-amber-500/40 bg-amber-500/15 py-2 font-mono text-[10.5px] font-semibold text-amber-200 hover:bg-amber-500/25"
-                  >
-                    Trigger Ward Senior Check-In
-                  </button>
+                  <div className="space-y-2 font-mono text-[11px]">
+                    <div className="grid grid-cols-2 gap-2">
+                      <select
+                        value={selectedVolunteerId}
+                        onChange={(e) => setSelectedVolunteerId(e.target.value)}
+                        className="rounded-lg border border-stone-700 bg-[#0d0a08] px-2 py-1.5"
+                      >
+                        {nearest.volunteers.map((v) => (
+                          <option key={v.userId} value={v.userId}>
+                            {v.name} ({v.distanceM}m)
+                          </option>
+                        ))}
+                      </select>
+                      <select
+                        value={selectedShelterId}
+                        onChange={(e) => setSelectedShelterId(e.target.value)}
+                        className="rounded-lg border border-stone-700 bg-[#0d0a08] px-2 py-1.5"
+                      >
+                        <option value="">No Camp Order</option>
+                        {nearest.shelters.map((s) => (
+                          <option key={s.shelterId} value={s.shelterId}>
+                            {s.name} ({s.distanceM}m)
+                          </option>
+                        ))}
+                      </select>
+                    </div>
+                    <input
+                      value={reliefItemsText}
+                      onChange={(e) => setReliefItemsText(e.target.value)}
+                      className="w-full rounded-lg border border-stone-700 bg-[#0d0a08] px-2.5 py-1.5"
+                    />
+                    <div className="flex gap-2">
+                      <button
+                        onClick={handleAssign}
+                        className="flex-1 rounded-xl bg-amber-500 py-2 font-bold text-black"
+                      >
+                        Assign & Notify Camp
+                      </button>
+                      {adminUser.adminTier !== "HQ" && (
+                        <button
+                          onClick={() => handleRequestBackup(selectedIncident.incidentId)}
+                          className="rounded-xl border border-red-500/50 bg-red-500/15 px-3 py-2 text-red-200"
+                        >
+                          HQ Backup
+                        </button>
+                      )}
+                    </div>
+                  </div>
                 )}
-              </>
-            )
-          )}
-        </aside>
-      )}
 
-      {/* HQ COLD-SNAP SIMULATOR MODAL */}
-      {simOpen && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 p-4 backdrop-blur-sm">
-          <div className="fp-glass w-full max-w-md rounded-2xl p-5 font-mono">
-            <div className="text-xs font-bold tracking-wider text-amber-300">
-              COLD-SNAP & FOG SIMULATOR
+                <div className="space-y-1 border-t border-stone-800 pt-2 font-mono text-[10px] text-stone-400">
+                  {selectedIncident.timeline.map((t, idx) => (
+                    <div key={idx}>
+                      <span className="text-amber-300">{t.event}:</span> {t.detail}
+                    </div>
+                  ))}
+                </div>
+              </div>
+            )}
+          </div>
+        </div>
+      </ZoomableCard>
+
+      {/* CARD 3 (TOP-RIGHT MINI -> ZOOM): CITY STATS, EXECUTION TAPE & COLD-SNAP SIMULATOR */}
+      <ZoomableCard
+        title="COMMAND STATS & SIMULATOR"
+        cornerClass="top-3 right-3"
+        width={680}
+        height={440}
+        miniScale={0.33}
+        isExpanded={expandedCard === "STATS"}
+        onExpand={() => setExpandedCard("STATS")}
+        onCollapse={() => setExpandedCard(null)}
+        notificationText={cardNotice.STATS}
+        accentColor="slate"
+      >
+        <div className="space-y-4">
+          <div className="grid grid-cols-4 gap-3 font-mono">
+            <div className="rounded-xl border border-stone-800 bg-black/45 p-3">
+              <div className="text-2xl font-bold text-red-400">{incidents.length}</div>
+              <div className="text-[10px] text-stone-400">ACTIVE REQUESTS</div>
             </div>
-            <p className="mt-1.5 font-sans text-xs text-stone-300">
-              Injects an 11.4°C overnight temperature plunge and 90m dense fog across a Delhi ward.
-            </p>
-            <select
-              value={simZoneId}
-              onChange={(e) => setSimZoneId(e.target.value)}
-              className="mt-4 w-full rounded-xl border border-stone-700 bg-[#0d0a08] px-3 py-2 text-xs text-stone-100"
-            >
-              {zones.map((z) => (
-                <option key={z.zoneId} value={z.zoneId}>
-                  {z.wardCode} · {z.name} ({z.tempC}°C)
-                </option>
-              ))}
-            </select>
-            <div className="mt-4 flex gap-2 text-xs">
+            <div className="rounded-xl border border-stone-800 bg-black/45 p-3">
+              <div className="text-2xl font-bold text-amber-400">{criticalCount}</div>
+              <div className="text-[10px] text-stone-400">CRITICAL ZONES</div>
+            </div>
+            <div className="rounded-xl border border-stone-800 bg-black/45 p-3">
+              <div className="text-2xl font-bold text-stone-100">{readyDrivers}</div>
+              <div className="text-[10px] text-stone-400">RELIEF DRIVERS</div>
+            </div>
+            <div className="rounded-xl border border-stone-800 bg-black/45 p-3">
+              <div className="text-2xl font-bold text-amber-200">{totalOpenBeds}</div>
+              <div className="text-[10px] text-stone-400">BEDS ({totalOpenBlankets} BLKT)</div>
+            </div>
+          </div>
+
+          <div className="flex items-center justify-between rounded-xl border border-stone-800 bg-black/45 p-3">
+            <div>
+              <div className="font-mono text-[10px] text-stone-400">WEATHER MODEL BASELINE</div>
+              <div className="text-xs text-stone-200">
+                Open-Meteo 9–11km grid interpolated to 10 Delhi Zones & 290 Municipal Wards
+              </div>
+            </div>
+            <DotMatrixChart
+              values={zones.map((z) => Math.max(1, Math.round(Math.abs(z.deltaT6h))))}
+              maxValue={15}
+              accent="red"
+            />
+          </div>
+
+          {/* Simulator Controls */}
+          <div className="rounded-xl border border-amber-500/30 bg-black/45 p-3.5 font-mono text-xs">
+            <div className="mb-2 font-bold text-amber-300">COLD-SNAP & FOG SIMULATOR (HQ)</div>
+            <div className="flex gap-2">
+              <select
+                value={simZoneId}
+                onChange={(e) => setSimZoneId(e.target.value)}
+                className="flex-1 rounded-lg border border-stone-700 bg-[#0d0a08] px-3 py-2 text-xs"
+              >
+                {zones.map((z) => (
+                  <option key={z.zoneId} value={z.zoneId}>
+                    {z.wardCode} · {z.name} ({z.tempC}°C)
+                  </option>
+                ))}
+              </select>
               <button
-                onClick={triggerColdSnap}
-                className="flex-1 rounded-xl border border-red-500/60 bg-red-600/30 py-2 font-semibold text-red-200 hover:bg-red-600/45"
+                disabled={adminUser.adminTier !== "HQ"}
+                onClick={async () => {
+                  await api.simulator.triggerColdSnap({
+                    zoneId: simZoneId,
+                    tempDropC: 11.4,
+                    newTempC: 6.4,
+                    visibilityM: 90,
+                    triggerSeniorCheckins: true,
+                  });
+                  await refreshAll();
+                }}
+                className="rounded-xl bg-red-600 px-4 py-2 font-bold text-white disabled:opacity-40"
               >
                 Inject -11.4°C Drop
               </button>
               <button
-                onClick={resetDemo}
-                className="rounded-xl border border-stone-700 px-3 py-2 text-stone-300 hover:text-white"
+                disabled={adminUser.adminTier !== "HQ"}
+                onClick={async () => {
+                  await api.simulator.reset();
+                  await refreshAll();
+                }}
+                className="rounded-xl border border-stone-700 px-3 py-2 text-stone-300 disabled:opacity-40"
               >
                 Reset
               </button>
-              <button
-                onClick={() => setSimOpen(false)}
-                className="rounded-xl border border-stone-700 px-3 py-2 text-stone-400 hover:text-white"
-              >
-                Close
-              </button>
+            </div>
+          </div>
+
+          <div className="flex justify-between font-mono text-xs">
+            <button
+              onClick={() => router.push("/app")}
+              className="rounded-xl border border-stone-700 px-4 py-2 text-stone-200 hover:border-amber-400"
+            >
+              Open User PWA (/app)
+            </button>
+            <button
+              onClick={() => router.push("/")}
+              className="rounded-xl border border-stone-700 px-4 py-2 text-stone-400 hover:text-white"
+            >
+              Entry / Role Switcher (/)
+            </button>
+          </div>
+        </div>
+      </ZoomableCard>
+
+      {/* CARD 4 (BOTTOM-RIGHT MINI -> ZOOM): CAMPS, DRIVERS & JURISDICTION SCOPE */}
+      <ZoomableCard
+        title={`CAMPS, DRIVERS & SCOPE [${adminUser.adminTier || "HQ"}]`}
+        cornerClass="bottom-3 right-3"
+        width={740}
+        height={470}
+        miniScale={0.33}
+        isExpanded={expandedCard === "CAMPS"}
+        onExpand={() => setExpandedCard("CAMPS")}
+        onCollapse={() => setExpandedCard(null)}
+        notificationText={cardNotice.CAMPS}
+        accentColor="amber"
+      >
+        <div className="space-y-4">
+          <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-stone-800 bg-black/45 p-3 font-mono text-xs">
+            <span className="text-amber-300">JURISDICTION LEVEL:</span>
+            <select
+              value={`${adminUser.adminTier || "HQ"}:${adminUser.scopeId || ""}`}
+              onChange={(e) => {
+                const [tier, id] = e.target.value.split(":");
+                switchScope(tier as AdminTier, id || null);
+              }}
+              className="rounded-lg border border-amber-500/40 bg-[#0d0a08] px-3 py-1.5 text-xs text-white"
+            >
+              <option value="HQ:">HQ // ALL DELHI</option>
+              <option value="WARD:zone_jahangirpuri">WARD // JAHANGIRPURI</option>
+              <option value="WARD:zone_kashmere_gate">WARD // KASHMERE GATE</option>
+              <option value="CAMP:shl_01">CAMP DESK // RAIN BASERA #14</option>
+            </select>
+          </div>
+
+          {/* Camp Relief Orders */}
+          <div>
+            <div className="mb-2 font-mono text-[10.5px] font-bold text-amber-300">
+              ACTIVE CAMP RELIEF ORDERS
+            </div>
+            <div className="space-y-2">
+              {incidents
+                .filter((i) => i.targetShelterId)
+                .map((inc) => {
+                  const canAck =
+                    adminUser.adminTier === "HQ" ||
+                    (adminUser.adminTier === "CAMP" && adminUser.scopeId === inc.targetShelterId);
+                  return (
+                    <div
+                      key={inc.incidentId}
+                      className="flex items-center justify-between rounded-xl border border-stone-800 bg-black/45 p-3 text-xs"
+                    >
+                      <div>
+                        <div className="font-semibold text-white">
+                          {inc.targetShelterName} ← {inc.reporterName}
+                        </div>
+                        <div className="font-mono text-[10px] text-stone-400">
+                          Items: {inc.reliefItems?.join(", ") || "Intake"} · Status: {inc.campStatus}
+                        </div>
+                      </div>
+                      {canAck && (
+                        <div className="flex gap-1 font-mono text-[10px]">
+                          {(["PREPARING", "HANDED_OVER", "ARRIVED"] as CampStatus[]).map((st) => (
+                            <button
+                              key={st}
+                              onClick={() => handleCampStatus(inc.incidentId, st)}
+                              className="rounded border border-amber-500/35 bg-amber-500/15 px-2 py-1 text-amber-200 hover:bg-amber-500/25"
+                            >
+                              {st.replace("_", " ")}
+                            </button>
+                          ))}
+                        </div>
+                      )}
+                    </div>
+                  );
+                })}
+            </div>
+          </div>
+
+          {/* Active Relief Drivers */}
+          <div>
+            <div className="mb-2 font-mono text-[10.5px] font-bold text-stone-400">
+              RELIEF DRIVERS & VOLUNTEER UNITS
+            </div>
+            <div className="grid grid-cols-2 gap-2">
+              {volunteers.map((v) => (
+                <div
+                  key={v.userId}
+                  className="rounded-xl border border-stone-800 bg-black/40 p-2.5 text-xs"
+                >
+                  <div className="font-semibold text-white">{v.name}</div>
+                  <div className="font-mono text-[10px] text-stone-400">
+                    {v.vehicle || v.skills.join(", ")} · {v.available ? "Ready" : "Active Mission"}
+                  </div>
+                </div>
+              ))}
             </div>
           </div>
         </div>
-      )}
+      </ZoomableCard>
     </div>
   );
 }
