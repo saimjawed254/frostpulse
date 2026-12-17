@@ -3,6 +3,7 @@
 import { useState } from "react";
 import { useRouter } from "next/navigation";
 import { api } from "@/lib/apiClient";
+import SignOutButton from "@/components/SignOutButton";
 import { MOCK_ZONES } from "@/lib/mockData";
 import type { HealthCondition, PreferredLang } from "@/types/frostpulse";
 
@@ -21,6 +22,8 @@ export default function OnboardingPage() {
   const [age, setAge] = useState("68");
   const [conditions, setConditions] = useState<HealthCondition[]>([]);
   const [volunteerMode, setVolunteerMode] = useState(true);
+  const [saving, setSaving] = useState(false);
+  const [error, setError] = useState("");
 
   function toggleCondition(c: HealthCondition) {
     setConditions((prev) => (prev.includes(c) ? prev.filter((x) => x !== c) : [...prev, c]));
@@ -29,17 +32,19 @@ export default function OnboardingPage() {
   async function submit(e: React.FormEvent) {
     e.preventDefault();
     const zone = MOCK_ZONES.find((z) => z.zoneId === zoneId) || MOCK_ZONES[0];
-    await api.auth.updateProfile({
-      lang,
-      zoneId,
-      lat: zone.lat,
-      lon: zone.lon,
-      age: Number(age) || undefined,
-      conditions,
-      volunteerMode,
-      available: volunteerMode,
-    });
-    router.push("/app");
+    setSaving(true);
+    setError("");
+    try {
+      await api.auth.updateProfile({
+        lang, zoneId, lat: zone.lat, lon: zone.lon, age: Number(age) || undefined,
+        conditions, volunteerMode, available: volunteerMode,
+      });
+      router.replace("/app");
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Unable to save your profile.");
+    } finally {
+      setSaving(false);
+    }
   }
 
   return (
@@ -102,10 +107,12 @@ export default function OnboardingPage() {
           />
         </label>
 
-        <button type="submit" className="rounded-xl bg-cyan-600 py-2.5 text-sm font-semibold text-white">
-          Continue to FrostPulse
+        <button type="submit" disabled={saving} className="rounded-xl bg-cyan-600 py-2.5 text-sm font-semibold text-white disabled:opacity-50">
+          {saving ? "Saving..." : "Continue to FrostPulse"}
         </button>
+        {error && <p role="alert" className="text-sm text-rose-400">{error}</p>}
       </form>
+      <SignOutButton />
     </main>
   );
 }

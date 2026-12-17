@@ -22,9 +22,12 @@ import {
 import type {
   AdminTier,
   AuthResponse,
+  AuthTokens,
+  SignupPendingResponse,
   BroadcastAlert,
   CampStatus,
   CheckIn,
+  CommunicationBrief,
   Incident,
   IncidentStatus,
   MapMemberPin,
@@ -37,57 +40,105 @@ import type {
 
 const API_BASE = (process.env.NEXT_PUBLIC_API_URL || "").replace(/\/$/, "");
 const DEFAULT_MOCK = process.env.NEXT_PUBLIC_USE_MOCK !== "false" || !API_BASE;
+const WEATHER_LIVE = !DEFAULT_MOCK && process.env.NEXT_PUBLIC_ENABLE_WEATHER === "true";
 
 // Flip individual slices to `true` as Varun and Yash ship each live AWS Lambda
 export const LIVE_ENDPOINTS = {
-  auth: !DEFAULT_MOCK && false,
-  zones: !DEFAULT_MOCK && false,
+  auth: !DEFAULT_MOCK,
+  zones: WEATHER_LIVE,
   shelters: !DEFAULT_MOCK && false,
   volunteers: !DEFAULT_MOCK && false,
   incidents: !DEFAULT_MOCK && false,
   dispatch: !DEFAULT_MOCK && false,
-  simulator: !DEFAULT_MOCK && false,
-  checkins: !DEFAULT_MOCK && false,
+  simulator: WEATHER_LIVE,
+  checkins: WEATHER_LIVE,
+  voice: !DEFAULT_MOCK && process.env.NEXT_PUBLIC_ENABLE_AI_VOICE === "true",
   reports: !DEFAULT_MOCK && false,
 };
 
+export const DEMO_AUTH = DEFAULT_MOCK && process.env.NEXT_PUBLIC_ENABLE_JUDGE_DEMO !== "false";
+
 const STORAGE_TOKEN_KEY = "frostpulse_tab_id_token";
 const STORAGE_USER_KEY = "frostpulse_tab_user";
+const REFRESH_KEY = "frostpulse_tab_refresh";
+type SessionProfile = Pick<AuthResponse, "user" | "nextRoute">;
 
-async function request<T>(path: string, init?: RequestInit): Promise<T> {
-  const token =
-    typeof window !== "undefined" ? sessionStorage.getItem(STORAGE_TOKEN_KEY) : null;
+export class ApiError extends Error {
+  constructor(public status: number, public code: string, message: string) {
+    super(message);
+  }
+}
+
+async function request<T>(path: string, init?: RequestInit, authenticated = !path.startsWith("/auth/")): Promise<T> {
+  const token = authenticated && typeof window !== "undefined" ? sessionStorage.getItem(STORAGE_TOKEN_KEY) : null;
   const res = await fetch(`${API_BASE}${path}`, {
     ...init,
     headers: {
       "Content-Type": "application/json",
       ...(token ? { Authorization: `Bearer ${token}` } : {}),
-      ...(init?.headers || {}),
+      ...init?.headers,
     },
+    cache: "no-store",
   });
   if (!res.ok) {
-    throw new Error(`API ${res.status}: ${await res.text()}`);
+    const error = await res.json().catch(() => ({}));
+    throw new ApiError(res.status, error.code ?? "REQUEST_FAILED", error.message ?? "Request failed.");
   }
   return res.json() as Promise<T>;
 }
 
-// Per-tab sessionStorage lets you open multiple browser tabs acting as Admin, Citizen, Volunteer, and Camp Desk simultaneously!
+function post<T>(path: string, body: unknown): Promise<T> {
+  if (!LIVE_ENDPOINTS.auth) throw new Error("Configure the FrostPulse authentication API to continue.");
+  return request(path, { method: "POST", body: JSON.stringify(body) });
+}
+
+let refreshing: Promise<void> | undefined;
+async function sessionRequest<T>(path: string, init?: RequestInit): Promise<T> {
+  const previous = sessionStorage.getItem(STORAGE_TOKEN_KEY);
+  const refreshToken = sessionStorage.getItem(REFRESH_KEY);
+  try {
+    return await request<T>(path, init, true);
+  } catch (error) {
+    const userId = loadStoredUser()?.userId;
+    if (!(error instanceof ApiError) || error.status !== 401 || !refreshToken || !userId) throw error;
+    if (sessionStorage.getItem(REFRESH_KEY) !== refreshToken) throw error;
+    if (sessionStorage.getItem(STORAGE_TOKEN_KEY) === previous) {
+      refreshing ??= post<Omit<AuthTokens, "refreshToken">>("/auth/refresh", { refreshToken, userId })
+        .then(({ idToken }) => {
+          if (sessionStorage.getItem(REFRESH_KEY) === refreshToken) {
+            sessionStorage.setItem(STORAGE_TOKEN_KEY, idToken);
+          }
+        })
+        .finally(() => { refreshing = undefined; });
+      await refreshing;
+    }
+    if (sessionStorage.getItem(REFRESH_KEY) !== refreshToken) throw error;
+    return request<T>(path, init, true);
+  }
+}
+
 export function saveSession(auth: AuthResponse) {
-  if (typeof window === "undefined") return;
   sessionStorage.setItem(STORAGE_TOKEN_KEY, auth.tokens.idToken);
   sessionStorage.setItem(STORAGE_USER_KEY, JSON.stringify(auth.user));
+  if (auth.user.isJudgeDemo) sessionStorage.removeItem(REFRESH_KEY);
+  else sessionStorage.setItem(REFRESH_KEY, auth.tokens.refreshToken);
 }
 
 export function loadStoredUser(): UserProfile | null {
   if (typeof window === "undefined") return null;
-  const raw = sessionStorage.getItem(STORAGE_USER_KEY);
-  return raw ? (JSON.parse(raw) as UserProfile) : null;
+  try {
+    const raw = sessionStorage.getItem(STORAGE_USER_KEY);
+    return raw ? (JSON.parse(raw) as UserProfile) : null;
+  } catch {
+    return null;
+  }
 }
 
 export function clearSession() {
   if (typeof window === "undefined") return;
   sessionStorage.removeItem(STORAGE_TOKEN_KEY);
   sessionStorage.removeItem(STORAGE_USER_KEY);
+  sessionStorage.removeItem(REFRESH_KEY);
 }
 
 export const api = {
@@ -97,14 +148,7 @@ export const api = {
       adminTier: AdminTier = "HQ",
       scopeId: string | null = null
     ): Promise<AuthResponse> {
-      if (LIVE_ENDPOINTS.auth) {
-        const res = await request<AuthResponse>("/auth/judge-login", {
-          method: "POST",
-          body: JSON.stringify({ persona, adminTier, scopeId }),
-        });
-        saveSession(res);
-        return res;
-      }
+      if (!DEMO_AUTH) throw new Error("Judge demo is disabled.");
       const user = makeMockJudgeUser(persona, adminTier, scopeId);
       const db = readDb();
       db.users[user.userId] = user;
@@ -138,89 +182,66 @@ export const api = {
     },
 
     async login(email: string, password: string): Promise<AuthResponse> {
-      if (LIVE_ENDPOINTS.auth) {
-        const res = await request<AuthResponse>("/auth/login", {
-          method: "POST",
-          body: JSON.stringify({ email, password }),
-        });
-        saveSession(res);
-        return res;
-      }
-      const db = readDb();
-      const matched = Object.values(db.users).find(
-        (u) => u.email.toLowerCase() === email.toLowerCase()
-      );
-      if (matched) {
-        const nextRoute =
-          matched.role === "admin"
-            ? "/admin"
-            : matched.onboardingComplete
-            ? "/app"
-            : "/app/onboarding";
-        const res: AuthResponse = {
-          tokens: { idToken: `mock-${matched.userId}`, accessToken: "a", refreshToken: "r", expiresIn: 3600 },
-          user: matched,
-          nextRoute,
-        };
-        saveSession(res);
-        return res;
-      }
-      const isAdmin = email.toLowerCase().includes("admin");
-      const user = makeMockJudgeUser(isAdmin ? "admin" : "citizen");
-      user.email = email;
-      user.isJudgeDemo = false;
-      const res: AuthResponse = {
-        tokens: { idToken: `mock-${user.userId}`, accessToken: "a", refreshToken: "r", expiresIn: 3600 },
-        user,
-        nextRoute: isAdmin ? "/admin" : "/app",
-      };
+      const res = await post<AuthResponse>("/auth/login", { email, password });
       saveSession(res);
       return res;
     },
 
-    async signup(payload: {
+    signup(payload: {
       name: string;
       email: string;
       phone?: string;
       password: string;
       accountType: "member" | "admin";
       adminAccessCode?: string | null;
-    }): Promise<AuthResponse> {
-      if (LIVE_ENDPOINTS.auth) {
-        const res = await request<AuthResponse>("/auth/signup", {
-          method: "POST",
-          body: JSON.stringify(payload),
-        });
-        saveSession(res);
-        return res;
+    }): Promise<SignupPendingResponse> {
+      return post("/auth/signup", payload);
+    },
+
+    verify(email: string, code: string): Promise<{ verified: true }> {
+      return post("/auth/verify", { email, code });
+    },
+
+    resendVerification(email: string): Promise<{ sent: true }> {
+      return post("/auth/resend-verification", { email });
+    },
+
+    async me(): Promise<SessionProfile | null> {
+      if (LIVE_ENDPOINTS.auth && sessionStorage.getItem(STORAGE_TOKEN_KEY)) {
+        try {
+          const result = await sessionRequest<SessionProfile>("/users/me");
+          sessionStorage.setItem(STORAGE_USER_KEY, JSON.stringify(result.user));
+          return result;
+        } catch (error) {
+          if (!(error instanceof ApiError) || ![401, 403].includes(error.status)) throw error;
+          clearSession();
+          return null;
+        }
       }
-      if (payload.accountType === "admin" && payload.adminAccessCode !== "FROST-ADMIN-2026") {
-        throw new Error("Invalid Admin Invite Code (use FROST-ADMIN-2026 for demo)");
+      const user = loadStoredUser();
+      if (!DEMO_AUTH || !user?.isJudgeDemo) return null;
+      return { user, nextRoute: user.role === "admin" ? "/admin" : "/app" };
+    },
+
+    async logout(): Promise<void> {
+      const refreshToken = sessionStorage.getItem(REFRESH_KEY);
+      try {
+        if (LIVE_ENDPOINTS.auth && refreshToken) await post("/auth/logout", { refreshToken });
+      } finally {
+        clearSession();
       }
-      const isAdmin = payload.accountType === "admin";
-      const user = makeMockJudgeUser(isAdmin ? "admin" : "citizen");
-      user.name = payload.name;
-      user.email = payload.email;
-      user.phone = payload.phone;
-      user.isJudgeDemo = false;
-      user.onboardingComplete = isAdmin;
-      const db = readDb();
-      db.users[user.userId] = user;
-      writeDb(db);
-      const res: AuthResponse = {
-        tokens: { idToken: `mock-${user.userId}`, accessToken: "a", refreshToken: "r", expiresIn: 3600 },
-        user,
-        nextRoute: isAdmin ? "/admin" : "/app/onboarding",
-      };
-      saveSession(res);
-      return res;
     },
 
     async updateProfile(profile: Partial<UserProfile>): Promise<{ user: UserProfile; nextRoute: "/app" }> {
       if (LIVE_ENDPOINTS.auth) {
-        return request("/users/me/profile", { method: "PUT", body: JSON.stringify(profile) });
+        const result = await sessionRequest<{ user: UserProfile; nextRoute: "/app" }>(
+          "/users/me/profile", { method: "PUT", body: JSON.stringify(profile) }
+        );
+        sessionStorage.setItem(STORAGE_USER_KEY, JSON.stringify(result.user));
+        return result;
       }
-      const existing = loadStoredUser() || makeMockJudgeUser("citizen");
+      const existing = loadStoredUser();
+      if (!DEMO_AUTH || !existing?.isJudgeDemo) throw new Error("Sign in to continue.");
       const updated: UserProfile = {
         ...existing,
         ...profile,
@@ -256,9 +277,14 @@ export const api = {
       lon: number;
     }): Promise<UserProfile> {
       if (LIVE_ENDPOINTS.auth) {
-        await request("/users/me/duty", { method: "PATCH", body: JSON.stringify(payload) });
+        const updated = await sessionRequest<UserProfile>("/users/me/duty", {
+          method: "PATCH", body: JSON.stringify(payload),
+        });
+        sessionStorage.setItem(STORAGE_USER_KEY, JSON.stringify(updated));
+        return updated;
       }
-      const existing = loadStoredUser() || makeMockJudgeUser("citizen");
+      const existing = loadStoredUser();
+      if (!DEMO_AUTH || !existing?.isJudgeDemo) throw new Error("Sign in to continue.");
       const updated: UserProfile = {
         ...existing,
         ...payload,
@@ -292,7 +318,7 @@ export const api = {
   zones: {
     async list(): Promise<Zone[]> {
       if (LIVE_ENDPOINTS.zones) {
-        const res = await request<{ zones: Zone[] }>("/zones");
+        const res = await request<{ zones: Zone[] }>("/zones", undefined, false);
         return res.zones;
       }
       const db = readDb();
@@ -303,6 +329,7 @@ export const api = {
     },
 
     async liveGrid(): Promise<{ zones: Zone[]; gridPoints: WeatherGridPoint[]; source: string }> {
+      if (LIVE_ENDPOINTS.zones) return request("/zones", undefined, false);
       const db = readDb();
       const live = await fetchLiveDelhiWeather(db.zones);
       db.zones = live.zones;
@@ -451,8 +478,8 @@ export const api = {
   checkins: {
     async list(zoneId?: string): Promise<CheckIn[]> {
       if (LIVE_ENDPOINTS.checkins) {
-        const qs = zoneId ? `?zoneId=${zoneId}` : "";
-        const res = await request<{ checkins: CheckIn[] }>(`/checkins${qs}`);
+        const qs = zoneId ? `?zoneId=${encodeURIComponent(zoneId)}` : "";
+        const res = await sessionRequest<{ checkins: CheckIn[] }>(`/checkins${qs}`);
         return res.checkins;
       }
       const all = readDb().checkins;
@@ -461,7 +488,7 @@ export const api = {
 
     async trigger(zoneId: string): Promise<{ triggeredCount: number; checkins: CheckIn[] }> {
       if (LIVE_ENDPOINTS.checkins) {
-        return request("/checkins/trigger", { method: "POST", body: JSON.stringify({ zoneId }) });
+        return sessionRequest("/checkins/trigger", { method: "POST", body: JSON.stringify({ zoneId }) });
       }
       const checkins = mockTriggerZoneCheckin(zoneId);
       return { triggeredCount: checkins.length, checkins };
@@ -472,12 +499,26 @@ export const api = {
       payload: { response: "OK" | "NEED_RUNNER"; needType?: string }
     ) {
       if (LIVE_ENDPOINTS.checkins) {
-        return request(`/checkins/${checkinId}/respond`, {
+        return sessionRequest(`/checkins/${encodeURIComponent(checkinId)}/respond`, {
           method: "POST",
           body: JSON.stringify(payload),
         });
       }
       return mockRespondCheckin(checkinId, payload);
+    },
+  },
+
+  voice: {
+    checkin(checkinId: string, lang: "en" | "hi" = "en"): Promise<CommunicationBrief> {
+      return sessionRequest(`/checkins/${encodeURIComponent(checkinId)}/voice`, {
+        method: "POST", body: JSON.stringify({ lang }),
+      });
+    },
+
+    incident(incidentId: string, lang: "en" | "hi" = "en"): Promise<CommunicationBrief> {
+      return sessionRequest(`/incidents/${encodeURIComponent(incidentId)}/brief`, {
+        method: "POST", body: JSON.stringify({ lang }),
+      });
     },
   },
 
@@ -505,6 +546,10 @@ export const api = {
 
   broadcasts: {
     async list(): Promise<BroadcastAlert[]> {
+      if (WEATHER_LIVE) {
+        const result = await sessionRequest<{ broadcasts: BroadcastAlert[] }>("/broadcasts");
+        return result.broadcasts;
+      }
       return readDb().broadcasts || [];
     },
     async send(payload: {
@@ -513,6 +558,12 @@ export const api = {
       message: string;
       severity: "INFO" | "WARNING" | "CRITICAL";
     }): Promise<BroadcastAlert> {
+      if (WEATHER_LIVE) {
+        const result = await sessionRequest<{ alert: BroadcastAlert }>("/broadcasts/alert", {
+          method: "POST", body: JSON.stringify(payload),
+        });
+        return result.alert;
+      }
       return mockSendBroadcast(payload);
     },
   },
@@ -526,14 +577,14 @@ export const api = {
       triggerSeniorCheckins: boolean;
     }): Promise<{ zone: Zone; triggeredCheckins: CheckIn[] }> {
       if (LIVE_ENDPOINTS.simulator) {
-        return request("/simulate/cold-snap", { method: "POST", body: JSON.stringify(payload) });
+        return sessionRequest("/simulate/cold-snap", { method: "POST", body: JSON.stringify(payload) });
       }
       return mockTriggerColdSnap(payload);
     },
 
     async reset(): Promise<{ reset: boolean }> {
       if (LIVE_ENDPOINTS.simulator) {
-        return request("/simulate/reset", { method: "POST" });
+        return sessionRequest("/simulate/reset", { method: "POST" });
       }
       mockResetDb();
       return { reset: true };

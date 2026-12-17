@@ -5,8 +5,9 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import DelhiTacticalMap, { type MapActions } from "@/components/DelhiTacticalMap";
 import LiveThermalThread from "@/components/LiveThermalThread";
 import ThermalDropTree from "@/components/ThermalDropTree";
-import { api, loadStoredUser } from "@/lib/apiClient";
-import { speakBrief } from "@/lib/voicePlayer";
+import { api, DEMO_AUTH, LIVE_ENDPOINTS, loadStoredUser } from "@/lib/apiClient";
+import SignOutButton from "@/components/SignOutButton";
+import { speakBrief, speakRemoteBrief } from "@/lib/voicePlayer";
 import type { WeatherGridPoint } from "@/lib/weatherApi";
 import { connectRealtime } from "@/lib/wsClient";
 import {
@@ -55,7 +56,7 @@ export default function AdminCommandCenterPage() {
   const [expandedAlertTab, setExpandedAlertTab] = useState<"INCIDENTS" | "ADVISORIES">("INCIDENTS");
   const [servicesFilter, setServicesFilter] = useState<"ALL" | "ONGOING" | "COMPLETED">("ALL");
 
-  const [simZoneId, setSimZoneId] = useState<string>("zone-jahangirpuri");
+  const [simZoneId, setSimZoneId] = useState<string>("zone_jahangirpuri");
   const [advMessage, setAdvMessage] = useState<string>("");
   const [advSeverity, setAdvSeverity] = useState<"INFO" | "WARNING" | "CRITICAL">("WARNING");
   const [actionToast, setActionToast] = useState<string | null>(null);
@@ -102,12 +103,8 @@ export default function AdminCommandCenterPage() {
   useEffect(() => {
     (async () => {
       const stored = loadStoredUser();
-      if (stored?.role === "admin") {
-        setAdminUser(stored);
-      } else {
-        const auth = await api.auth.judgeLogin("admin", "HQ", null);
-        setAdminUser(auth.user);
-      }
+      if (stored?.role !== "admin") return;
+      setAdminUser(stored);
       await refreshAll();
     })();
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -136,6 +133,7 @@ export default function AdminCommandCenterPage() {
   }, []);
 
   const switchScope = async (tier: AdminTier, scopeId: string | null) => {
+    if (!DEMO_AUTH || !adminUser?.isJudgeDemo) return;
     const auth = await api.auth.judgeLogin("admin", tier, scopeId);
     setAdminUser(auth.user);
     if (tier === "WARD" && scopeId) {
@@ -261,6 +259,8 @@ export default function AdminCommandCenterPage() {
       const res = await api.checkins.trigger(zoneId);
       setActionToast(`Triggered ${res.triggeredCount} voice/SMS senior check-in(s)`);
       await refreshAll();
+    } catch (error) {
+      setActionToast(error instanceof Error ? error.message : "Unable to complete the weather action.");
     } finally {
       setBusy(false);
     }
@@ -283,6 +283,8 @@ export default function AdminCommandCenterPage() {
       );
       setShowSimModal(false);
       await refreshAll();
+    } catch (error) {
+      setActionToast(error instanceof Error ? error.message : "Unable to complete the weather action.");
     } finally {
       setBusy(false);
     }
@@ -295,6 +297,8 @@ export default function AdminCommandCenterPage() {
       setFocusCoords({ lat: 28.64, lon: 77.12, zoom: 11.3 });
       setActionToast("Live 35-pt Open-Meteo weather restored");
       await refreshAll();
+    } catch (error) {
+      setActionToast(error instanceof Error ? error.message : "Unable to complete the weather action.");
     } finally {
       setBusy(false);
     }
@@ -315,6 +319,8 @@ export default function AdminCommandCenterPage() {
       setActionToast("Advisory broadcast sent to all Citizen PWAs");
       setShowSimModal(false);
       await refreshAll();
+    } catch (error) {
+      setActionToast(error instanceof Error ? error.message : "Unable to complete the weather action.");
     } finally {
       setBusy(false);
     }
@@ -572,6 +578,8 @@ export default function AdminCommandCenterPage() {
               <span className="text-xs font-normal text-white/90">
                 {adminUser.name.split(" ")[0]}
               </span>
+              <span className="mx-1 h-3 w-[1px] bg-white/15" />
+              <SignOutButton />
             </div>
           </div>
         </header>
@@ -780,9 +788,10 @@ export default function AdminCommandCenterPage() {
                     <div className="fp-glass flex items-center gap-2 rounded-xl px-3 py-1.5">
                       <span className="h-1.5 w-1.5 rounded-full bg-sky-400" />
                       <select
+                        disabled={!DEMO_AUTH || !adminUser.isJudgeDemo}
                         value={currentScopeValue}
                         onChange={(e) => handleScopeSelect(e.target.value)}
-                        className="bg-transparent text-xs font-normal text-sky-50 outline-none"
+                        className="bg-transparent text-xs font-normal text-sky-50 outline-none disabled:opacity-70"
                       >
                         <option value="HQ" className="bg-[#08182d] text-white">
                           HQ · All NCT Delhi
@@ -840,11 +849,17 @@ export default function AdminCommandCenterPage() {
                         <button
                           type="button"
                           onClick={() =>
-                            speakBrief(
-                              selectedIncident.triage.englishVoiceScript,
-                              "en",
-                              selectedIncident.audioUrl
-                            )
+                            LIVE_ENDPOINTS.voice
+                              ? speakRemoteBrief(
+                                  () => api.voice.incident(selectedIncident.incidentId, "en"),
+                                  selectedIncident.triage.englishVoiceScript,
+                                  "en"
+                                )
+                              : speakBrief(
+                                  selectedIncident.triage.englishVoiceScript,
+                                  "en",
+                                  selectedIncident.audioUrl
+                                )
                           }
                           className="flex-1 rounded-xl bg-[#ef4444] py-1.5 text-[11px] font-medium text-white shadow-sm transition hover:bg-[#f87171]"
                         >
@@ -1412,14 +1427,30 @@ export default function AdminCommandCenterPage() {
                         </span>
                         <button
                           type="button"
-                          onClick={() => speakBrief(ci.englishScript, "en", ci.audioUrl)}
+                          onClick={() =>
+                            LIVE_ENDPOINTS.voice
+                              ? speakRemoteBrief(
+                                  () => api.voice.checkin(ci.checkinId, "en"),
+                                  ci.englishScript,
+                                  "en"
+                                )
+                              : speakBrief(ci.englishScript, "en", ci.audioUrl)
+                          }
                           className="rounded-lg bg-sky-400/20 px-2.5 py-1 text-[11px] text-sky-100 hover:bg-sky-400/35"
                         >
                           ▶ English
                         </button>
                         <button
                           type="button"
-                          onClick={() => speakBrief(ci.hindiScript, "hi", ci.audioUrl)}
+                          onClick={() =>
+                            LIVE_ENDPOINTS.voice
+                              ? speakRemoteBrief(
+                                  () => api.voice.checkin(ci.checkinId, "hi"),
+                                  ci.hindiScript,
+                                  "hi"
+                                )
+                              : speakBrief(ci.hindiScript, "hi", ci.audioUrl)
+                          }
                           className="rounded-lg bg-amber-400/20 px-2.5 py-1 text-[11px] text-amber-100 hover:bg-amber-400/35"
                         >
                           ▶ Hindi
@@ -1534,7 +1565,7 @@ export default function AdminCommandCenterPage() {
                   </select>
                   <button
                     type="button"
-                    disabled={busy || adminUser.adminTier === "CAMP"}
+                    disabled={busy || adminUser.adminTier !== "HQ" || !zones.some((zone) => zone.zoneId === simZoneId)}
                     onClick={handleSimulateColdSnap}
                     className="rounded-xl bg-red-500 px-4 py-2 text-xs font-medium text-white hover:bg-red-400 disabled:opacity-40"
                   >
