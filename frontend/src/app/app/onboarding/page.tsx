@@ -16,7 +16,7 @@ const CONDITIONS: { id: HealthCondition; label: string }[] = [
 
 export default function OnboardingPage() {
   const router = useRouter();
-  const [lang, setLang] = useState<PreferredLang>("hi");
+  const [lang] = useState<PreferredLang>("en");
   const [zoneId, setZoneId] = useState("zone_jahangirpuri");
   const [age, setAge] = useState("68");
   const [conditions, setConditions] = useState<HealthCondition[]>([]);
@@ -47,24 +47,6 @@ export default function OnboardingPage() {
       <h1 className="text-2xl font-bold text-white">Quick Safety Setup</h1>
       <p className="mt-1 text-xs text-slate-400">Takes 15 seconds to enable cold-snap check-ins and nearby SOS alerts.</p>
       <form onSubmit={submit} className="mt-6 flex flex-col gap-4 rounded-2xl border border-slate-800 bg-slate-900/70 p-5">
-        <div>
-          <label className="text-xs font-semibold text-slate-300">Preferred Language</label>
-          <div className="mt-1.5 flex gap-2">
-            {(["hi", "en"] as PreferredLang[]).map((l) => (
-              <button
-                type="button"
-                key={l}
-                onClick={() => setLang(l)}
-                className={`flex-1 rounded-lg py-2 text-xs font-semibold ${
-                  lang === l ? "bg-cyan-600 text-white" : "border border-slate-700 text-slate-300"
-                }`}
-              >
-                {l === "hi" ? "हिन्दी (Hindi)" : "English"}
-              </button>
-            ))}
-          </div>
-        </div>
-
         <div>
           <label className="text-xs font-semibold text-slate-300">Your Ward / Mohalla</label>
           <select

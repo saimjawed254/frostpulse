@@ -24,39 +24,22 @@ import { connectRealtime } from "@/lib/wsClient";
 import type {
   CheckIn,
   Incident,
-  PreferredLang,
   Shelter,
   UserProfile,
   Zone,
 } from "@/types/frostpulse";
 
 const COPY = {
-  en: {
-    sosTitle: "TAP FOR SOS",
-    sosSub: "Alerts volunteers within 500m & 2km",
-    canceling: "Sending SOS in",
-    cancelBtn: "Cancel SOS",
-    reportBtn: "Report Unhoused Person",
-    sheltersTitle: "Nearest Shelters & 24x7 Clinics",
-    safeBtn: "I'm Safe",
-    runnerBtn: "Need Meds / Blanket Runner",
-    dutyOn: "ON DUTY · Listening within 2km",
-    dutyOff: "CITIZEN MODE",
-    directions: "Directions",
-  },
-  hi: {
-    sosTitle: "आपातकालीन SOS दबाएँ",
-    sosSub: "500 मीटर और 2 किमी के स्वयंसेवकों को तुरंत कॉल जाता है",
-    canceling: "SOS भेजा जा रहा है",
-    cancelBtn: "रद्द करें",
-    reportBtn: "बेघर व्यक्ति की सूचना दें",
-    sheltersTitle: "नजदीकी रैन बसेरा और 24x7 क्लिनिक",
-    safeBtn: "मैं ठीक हूँ",
-    runnerBtn: "दवा / कंबल सहायता चाहिए",
-    dutyOn: "ड्यूटी चालू · 2 किमी अलर्ट सक्रिय",
-    dutyOff: "नागरिक सुरक्षा मोड",
-    directions: "रास्ता देखें",
-  },
+  sosTitle: "TAP FOR SOS",
+  sosSub: "Alerts volunteers within 500m & 2km",
+  canceling: "Sending SOS in",
+  cancelBtn: "Cancel SOS",
+  reportBtn: "Report Unhoused Person",
+  sheltersTitle: "Nearest Shelters & 24x7 Clinics",
+  safeBtn: "I'm Safe",
+  runnerBtn: "Need Meds / Blanket Runner",
+  dutyOn: "ON DUTY · Listening within 2km",
+  dutyOff: "CITIZEN MODE",
 };
 
 const SYMPTOMS = [
@@ -98,7 +81,7 @@ export default function UnifiedMobileAppPage() {
   const stopRingRef = useRef<(() => void) | null>(null);
   const seenCallIdsRef = useRef<Set<string>>(new Set());
 
-  const t = COPY[user.lang];
+  const t = COPY;
 
   const refreshData = useCallback(async () => {
     const [z, s, inc, chk] = await Promise.all([
@@ -138,17 +121,13 @@ export default function UnifiedMobileAppPage() {
         if (msg.event === "CHECKIN_ALERT" && !user.volunteerMode) {
           const chk = msg.payload as CheckIn;
           if (chk?.zoneId === user.zoneId) {
-            speakBrief(
-              user.lang === "hi" ? chk.hindiScript : chk.englishScript,
-              user.lang,
-              chk.audioUrl
-            );
+            speakBrief(chk.englishScript, "en", chk.audioUrl);
           }
         }
       },
       refreshData
     );
-  }, [user.userId, user.volunteerMode, user.zoneId, user.lang, refreshData]);
+  }, [user.userId, user.volunteerMode, user.zoneId, refreshData]);
 
   // Ringtone lifecycle when incomingCall modal is open and unanswered
   useEffect(() => {
@@ -175,16 +154,14 @@ export default function UnifiedMobileAppPage() {
           reporterName: user.name,
           lat: user.lat,
           lon: user.lon,
-          lang: user.lang,
+          lang: "en",
           symptomNotes: sosNotes ? `${symptom} — ${sosNotes}` : symptom,
           demoFastMode: true,
         });
         setActiveSosId(res.incident.incidentId);
         speakBrief(
-          user.lang === "hi"
-            ? "सहायता भेजी जा रही है, कृपया शांत रहें। नजदीकी स्वयंसेवकों को सूचना दे दी गई है।"
-            : "Help is being dispatched. Please stay calm and remain indoors.",
-          user.lang
+          "Help is being dispatched. Please stay calm and remain indoors.",
+          "en"
         );
         await refreshData();
       })();
@@ -304,11 +281,7 @@ export default function UnifiedMobileAppPage() {
     if (!incomingCall) return;
     setCallAnswered(true);
     stopRingRef.current?.();
-    const script =
-      user.lang === "hi"
-        ? incomingCall.triage.hindiVoiceScript
-        : incomingCall.triage.englishVoiceScript;
-    speakBrief(script, user.lang, incomingCall.audioUrl);
+    speakBrief(incomingCall.triage.englishVoiceScript, "en", incomingCall.audioUrl);
   }
 
   async function handleAcceptCall(inc: Incident) {
@@ -372,14 +345,6 @@ export default function UnifiedMobileAppPage() {
           </div>
           <div className="flex items-center gap-1.5">
             <button
-              onClick={() =>
-                setUser((u) => ({ ...u, lang: (u.lang === "hi" ? "en" : "hi") as PreferredLang }))
-              }
-              className="rounded-lg border border-stone-700 px-2 py-1 font-mono text-[10px] text-stone-200"
-            >
-              {user.lang === "hi" ? "EN" : "हिन्दी"}
-            </button>
-            <button
               onClick={toggleDuty}
               className={`rounded-full px-3 py-1 font-mono text-[11px] font-bold transition ${
                 user.volunteerMode
@@ -434,20 +399,14 @@ export default function UnifiedMobileAppPage() {
             </span>
             <button
               onClick={() =>
-                speakBrief(
-                  user.lang === "hi" ? pendingCheckin.hindiScript : pendingCheckin.englishScript,
-                  user.lang,
-                  pendingCheckin.audioUrl
-                )
+                speakBrief(pendingCheckin.englishScript, "en", pendingCheckin.audioUrl)
               }
               className="inline-flex items-center gap-1 rounded border border-amber-500/40 px-2 py-0.5 font-mono text-[10px] text-amber-200"
             >
               <Volume2 className="h-3 w-3" /> Listen
             </button>
           </div>
-          <p className="mt-1.5 text-xs text-stone-200">
-            {user.lang === "hi" ? pendingCheckin.hindiScript : pendingCheckin.englishScript}
-          </p>
+          <p className="mt-1.5 text-xs text-stone-200">{pendingCheckin.englishScript}</p>
           <div className="mt-3 grid grid-cols-2 gap-2 text-xs font-semibold">
             <button
               onClick={() => handleCheckinRespond("OK")}
@@ -809,11 +768,7 @@ export default function UnifiedMobileAppPage() {
               <div className="mb-1.5 font-mono text-[10px] font-bold text-amber-300">
                 {callAnswered ? "SPEAKING AI TRIAGE BRIEF" : "TAP ANSWER TO HEAR AI TRIAGE"}
               </div>
-              <p>
-                {user.lang === "hi"
-                  ? incomingCall.triage.hindiVoiceScript
-                  : incomingCall.triage.englishVoiceScript}
-              </p>
+              <p>{incomingCall.triage.englishVoiceScript}</p>
               {callAnswered && (
                 <ul className="mt-3 space-y-1 border-t border-stone-800 pt-2 font-mono text-[10.5px] text-stone-400">
                   {incomingCall.triage.checklist.map((c, idx) => (
