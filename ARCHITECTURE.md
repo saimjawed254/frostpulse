@@ -138,7 +138,7 @@ There is **no separate Citizen vs. Volunteer mode toggle**. Every member is part
 | **`FrostPulse_Incidents`** | `PK: incidentId`<br>GSI: `status-index` (`status`) | `5 RCU / 5 WCU` | `type` (`SOS\|UNHOUSED\|MED_CHECK`), `status`, `reporterId`, `reporterName`, `zoneId`, `zoneName`, `lat`, `lon`, `notes`, `triage`, `audioUrl`, `photoUrl`, `stepFunction`, `assignedVolunteer`, `targetShelterId`, `targetShelterName`, `reliefItems`, `campStatus`, `hqBackupRequested`, `timeline`, `createdAt` |
 | **`FrostPulse_Connections`** | `PK: connectionId`<br>TTL: `expiresAt` | `5 RCU / 5 WCU` | `userId`, `role`, `adminTier`, `scopeId`, `lat`, `lon` |
 
-*(Check-ins and recent broadcast advisories can be stored as prefixed items inside `FrostPulse_Incidents` using `INCIDENT#chk_...` / `BROADCAST#brd_...` or a lightweight GSI to remain within the 5-table / 25 RCU-WCU Always Free cap.)*
+Weather Shield stores the ten zone observations and the supplemental map grid in `FrostPulse_Zones`. The grid item uses `zoneId = WEATHER#GRID`. A simulator overlay lives alongside a zone's real observation and reset removes the overlay. Check-ins and advisories use `INCIDENT#chk_...` and `BROADCAST#brd_...` keys in `FrostPulse_Incidents` with the `weatherExpiresAt` TTL attribute. Only dispatchable incidents populate the `status-index`, including the `MED_CHECK` records created on runner requests.
 
 ---
 
@@ -167,12 +167,14 @@ There is **no separate Citizen vs. Volunteer mode toggle**. Every member is part
 | Method & Path | Auth | Request Body / Query | Response (`200`) |
 | :--- | :--- | :--- | :--- |
 | `GET /health` | Public | — | `{ status: "ok", region, timestamp }` |
-| `GET /zones` | Public | — | `{ zones: Zone[] }` |
+| `GET /zones` | Public | — | `{ zones: Zone[], gridPoints?, source? }` |
 | `GET /checkins` | JWT | `?zoneId=...` | `{ checkins: CheckIn[] }` |
 | `POST /checkins/trigger` | JWT (`HQ`/`WARD`) | `{ zoneId }` | `{ triggeredCount, checkins: CheckIn[] }` |
 | `POST /checkins/{id}/respond` | JWT | `{ response: "OK"\|"NEED_RUNNER", needType? }` | `{ checkinId, status, createdIncidentId? }` |
 | `POST /simulate/cold-snap` | JWT (`HQ`) | `{ zoneId, tempDropC, newTempC, visibilityM, triggerSeniorCheckins }` | `{ zone: Zone, triggeredCheckins: CheckIn[] }` |
 | `POST /simulate/reset` | JWT (`HQ`) | — | `{ reset: true, timestamp }` |
+
+The Weather Shield implementation publishes in-app alerts through `GET /broadcasts` and `GET /checkins`. WebSocket notification fanout belongs to the realtime module. See the [Weather Shield guide](./backend/lambdas/weather_shield/README.md) for thresholds, schedule, deployment prerequisites, and smoke tests.
 
 ### 6.3 Shelters, Volunteers, Members & Unhoused Reports
 

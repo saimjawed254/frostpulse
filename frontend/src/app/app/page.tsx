@@ -21,7 +21,7 @@ import {
   Volume2,
   X,
 } from "lucide-react";
-import { api, DEMO_AUTH, loadStoredUser } from "@/lib/apiClient";
+import { api, DEMO_AUTH, LIVE_ENDPOINTS, loadStoredUser } from "@/lib/apiClient";
 import SignOutButton from "@/components/SignOutButton";
 import { makeMockJudgeUser } from "@/lib/mockData";
 import { speakBrief, startRingtone, stopSpeech } from "@/lib/voicePlayer";
@@ -67,6 +67,8 @@ export default function UnifiedMemberAppPage() {
   const [incidents, setIncidents] = useState<Incident[]>([]);
   const [allIncidents, setAllIncidents] = useState<Incident[]>([]);
   const [checkins, setCheckins] = useState<CheckIn[]>([]);
+  const [weatherBroadcast, setWeatherBroadcast] = useState<string | null>(null);
+  const [checkinError, setCheckinError] = useState("");
   const [liveBroadcast, setLiveBroadcast] = useState<string | null>(null);
   const [syncStatus, setSyncStatus] = useState<string>("Location active");
 
@@ -106,18 +108,20 @@ export default function UnifiedMemberAppPage() {
   const seenCallIdsRef = useRef<Set<string>>(new Set());
 
   const refreshData = useCallback(async () => {
-    const [z, s, activeInc, allInc, chk] = await Promise.all([
+    const [z, s, activeInc, allInc, chk, advisories] = await Promise.all([
       api.zones.list(),
       api.shelters.list(user.lat, user.lon),
       api.incidents.list("ACTIVE"),
       api.incidents.list("ALL"),
       api.checkins.list(user.zoneId),
+      LIVE_ENDPOINTS.zones ? api.broadcasts.list() : Promise.resolve([]),
     ]);
     setZones(z);
     setShelters(s);
     setIncidents(activeInc);
     setAllIncidents(allInc);
     setCheckins(chk);
+    setWeatherBroadcast(advisories[0]?.message ?? null);
   }, [user.lat, user.lon, user.zoneId]);
 
   useEffect(() => {
@@ -318,11 +322,16 @@ export default function UnifiedMemberAppPage() {
   async function handleCheckinRespond(response: "OK" | "NEED_RUNNER") {
     if (!pendingCheckin) return;
     stopSpeech();
-    await api.checkins.respond(pendingCheckin.checkinId, {
-      response,
-      needType: response === "NEED_RUNNER" ? "BP Meds & Thermal Blanket" : undefined,
-    });
-    await refreshData();
+    setCheckinError("");
+    try {
+      await api.checkins.respond(pendingCheckin.checkinId, {
+        response,
+        needType: response === "NEED_RUNNER" ? "Meds & Thermal Blanket" : undefined,
+      });
+      await refreshData();
+    } catch (error) {
+      setCheckinError(error instanceof Error ? error.message : "Unable to submit your check-in.");
+    }
   }
 
   async function submitUnhousedReport(e: React.FormEvent) {
@@ -407,8 +416,10 @@ export default function UnifiedMemberAppPage() {
   const mapsLink = (lat: number, lon: number) =>
     `https://www.google.com/maps/dir/?api=1&destination=${lat},${lon}`;
 
+  const staleWeather = LIVE_ENDPOINTS.zones && currentZone && !currentZone.isSimulated
+    && Date.now() - Date.parse(currentZone.updatedAt) > 45 * 60 * 1000;
   const defaultBroadcast = currentZone
-    ? `${currentZone.name}: ${currentZone.tempC}°C (${currentZone.deltaT6h}°C drop) · Fog visibility ${currentZone.visibilityM}m. Keep elders indoors and check alerts.`
+    ? `${currentZone.name}: ${currentZone.tempC}°C · Six-hour change ${currentZone.deltaT6h}°C · Visibility ${currentZone.visibilityM}m.`
     : "Connected to FrostPulse peer-rescue network near you.";
 
   return (
@@ -546,17 +557,19 @@ export default function UnifiedMemberAppPage() {
           </span>
           {currentZone && (
             <span className={currentZone.riskLevel === "CRITICAL" ? "font-bold text-red-400" : "text-amber-300"}>
-              {currentZone.tempC}°C · {currentZone.deltaT6h}°C · Fog {currentZone.visibilityM}m
+              {staleWeather && "Last reading · "}
+              {currentZone.tempC}°C · {currentZone.deltaT6h}°C · Visibility {currentZone.visibilityM}m
             </span>
           )}
         </div>
 
         <div className="mt-2 flex items-start gap-2 rounded-xl border border-amber-500/25 bg-black/45 px-3 py-2 text-[11px] leading-snug text-amber-100">
           <Bell className="mt-0.5 h-3.5 w-3.5 shrink-0 text-amber-400" />
-          <span className="line-clamp-2">{liveBroadcast || defaultBroadcast}</span>
+          <span className="line-clamp-2">{liveBroadcast || weatherBroadcast || defaultBroadcast}</span>
         </div>
       </header>
 
+      {checkinError && <p role="alert" className="text-sm text-rose-400">{checkinError}</p>}
       {/* Proactive Check-In Prompt */}
       {pendingCheckin && (
         <section className="rounded-2xl border border-amber-500/45 bg-amber-950/30 p-3.5">

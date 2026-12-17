@@ -39,17 +39,18 @@ import type {
 
 const API_BASE = (process.env.NEXT_PUBLIC_API_URL || "").replace(/\/$/, "");
 const DEFAULT_MOCK = process.env.NEXT_PUBLIC_USE_MOCK !== "false" || !API_BASE;
+const WEATHER_LIVE = !DEFAULT_MOCK && process.env.NEXT_PUBLIC_ENABLE_WEATHER === "true";
 
 // Flip individual slices to `true` as Varun and Yash ship each live AWS Lambda
 export const LIVE_ENDPOINTS = {
   auth: !DEFAULT_MOCK,
-  zones: !DEFAULT_MOCK && false,
+  zones: WEATHER_LIVE,
   shelters: !DEFAULT_MOCK && false,
   volunteers: !DEFAULT_MOCK && false,
   incidents: !DEFAULT_MOCK && false,
   dispatch: !DEFAULT_MOCK && false,
-  simulator: !DEFAULT_MOCK && false,
-  checkins: !DEFAULT_MOCK && false,
+  simulator: WEATHER_LIVE,
+  checkins: WEATHER_LIVE,
   reports: !DEFAULT_MOCK && false,
 };
 
@@ -316,7 +317,7 @@ export const api = {
   zones: {
     async list(): Promise<Zone[]> {
       if (LIVE_ENDPOINTS.zones) {
-        const res = await request<{ zones: Zone[] }>("/zones");
+        const res = await request<{ zones: Zone[] }>("/zones", undefined, false);
         return res.zones;
       }
       const db = readDb();
@@ -327,6 +328,7 @@ export const api = {
     },
 
     async liveGrid(): Promise<{ zones: Zone[]; gridPoints: WeatherGridPoint[]; source: string }> {
+      if (LIVE_ENDPOINTS.zones) return request("/zones", undefined, false);
       const db = readDb();
       const live = await fetchLiveDelhiWeather(db.zones);
       db.zones = live.zones;
@@ -475,8 +477,8 @@ export const api = {
   checkins: {
     async list(zoneId?: string): Promise<CheckIn[]> {
       if (LIVE_ENDPOINTS.checkins) {
-        const qs = zoneId ? `?zoneId=${zoneId}` : "";
-        const res = await request<{ checkins: CheckIn[] }>(`/checkins${qs}`);
+        const qs = zoneId ? `?zoneId=${encodeURIComponent(zoneId)}` : "";
+        const res = await sessionRequest<{ checkins: CheckIn[] }>(`/checkins${qs}`);
         return res.checkins;
       }
       const all = readDb().checkins;
@@ -485,7 +487,7 @@ export const api = {
 
     async trigger(zoneId: string): Promise<{ triggeredCount: number; checkins: CheckIn[] }> {
       if (LIVE_ENDPOINTS.checkins) {
-        return request("/checkins/trigger", { method: "POST", body: JSON.stringify({ zoneId }) });
+        return sessionRequest("/checkins/trigger", { method: "POST", body: JSON.stringify({ zoneId }) });
       }
       const checkins = mockTriggerZoneCheckin(zoneId);
       return { triggeredCount: checkins.length, checkins };
@@ -496,7 +498,7 @@ export const api = {
       payload: { response: "OK" | "NEED_RUNNER"; needType?: string }
     ) {
       if (LIVE_ENDPOINTS.checkins) {
-        return request(`/checkins/${checkinId}/respond`, {
+        return sessionRequest(`/checkins/${encodeURIComponent(checkinId)}/respond`, {
           method: "POST",
           body: JSON.stringify(payload),
         });
@@ -529,6 +531,10 @@ export const api = {
 
   broadcasts: {
     async list(): Promise<BroadcastAlert[]> {
+      if (WEATHER_LIVE) {
+        const result = await sessionRequest<{ broadcasts: BroadcastAlert[] }>("/broadcasts");
+        return result.broadcasts;
+      }
       return readDb().broadcasts || [];
     },
     async send(payload: {
@@ -537,6 +543,12 @@ export const api = {
       message: string;
       severity: "INFO" | "WARNING" | "CRITICAL";
     }): Promise<BroadcastAlert> {
+      if (WEATHER_LIVE) {
+        const result = await sessionRequest<{ alert: BroadcastAlert }>("/broadcasts/alert", {
+          method: "POST", body: JSON.stringify(payload),
+        });
+        return result.alert;
+      }
       return mockSendBroadcast(payload);
     },
   },
@@ -550,14 +562,14 @@ export const api = {
       triggerSeniorCheckins: boolean;
     }): Promise<{ zone: Zone; triggeredCheckins: CheckIn[] }> {
       if (LIVE_ENDPOINTS.simulator) {
-        return request("/simulate/cold-snap", { method: "POST", body: JSON.stringify(payload) });
+        return sessionRequest("/simulate/cold-snap", { method: "POST", body: JSON.stringify(payload) });
       }
       return mockTriggerColdSnap(payload);
     },
 
     async reset(): Promise<{ reset: boolean }> {
       if (LIVE_ENDPOINTS.simulator) {
-        return request("/simulate/reset", { method: "POST" });
+        return sessionRequest("/simulate/reset", { method: "POST" });
       }
       mockResetDb();
       return { reset: true };

@@ -20,5 +20,9 @@ Open `http://localhost:3000` in multiple browser tabs to test `HQ`, `Ward Office
 
 See the [authentication setup and test guide](./backend/lambdas/auth/README.md) for local checks, frontend configuration, and AWS deployment steps.
 
+## Weather Shield
+
+See the [Weather Shield setup and test guide](./backend/lambdas/weather_shield/README.md) for the 15-minute weather poller, wellness check-ins, advisories, and the opt-in simulator.
+
 ## Architecture & API Specification
 See [ARCHITECTURE.md](./ARCHITECTURE.md) for the complete system architecture, user/admin flows, DynamoDB schema, AWS Step Functions workflow, and full REST + WebSocket API contract.

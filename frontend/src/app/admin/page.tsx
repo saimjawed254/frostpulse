@@ -46,7 +46,7 @@ export default function AdminCommandCenterPage() {
   const [showTreeModal, setShowTreeModal] = useState<boolean>(false);
   const [showSimModal, setShowSimModal] = useState<boolean>(false);
 
-  const [simZoneId, setSimZoneId] = useState<string>("zone-jahangirpuri");
+  const [simZoneId, setSimZoneId] = useState<string>("zone_jahangirpuri");
   const [advMessage, setAdvMessage] = useState<string>("");
   const [advSeverity, setAdvSeverity] = useState<"INFO" | "WARNING" | "CRITICAL">("WARNING");
   const [actionMsg, setActionMsg] = useState<string | null>(null);
@@ -226,8 +226,10 @@ export default function AdminCommandCenterPage() {
     setBusy(true);
     try {
       const res = await api.checkins.trigger(zoneId);
-      setActionMsg(`Dispatched ${res.triggeredCount} preventive Bedrock/Polly senior check-in(s).`);
+      setActionMsg(`Created ${res.triggeredCount} senior check-in(s).`);
       await refreshAll();
+    } catch (error) {
+      setActionMsg(error instanceof Error ? error.message : "Unable to complete the weather action.");
     } finally {
       setBusy(false);
     }
@@ -246,10 +248,12 @@ export default function AdminCommandCenterPage() {
       });
       setFocusCoords({ lat: res.zone.lat, lon: res.zone.lon, zoom: 12.6 });
       setActionMsg(
-        `Simulated -11.4°C plunge in ${target?.name ?? simZoneId} (${res.triggeredCheckins.length} senior check-ins sent).`
+        `Simulated -11.4°C plunge in ${target?.name ?? simZoneId} (${res.triggeredCheckins.length} senior check-ins created).`
       );
       setShowSimModal(false);
       await refreshAll();
+    } catch (error) {
+      setActionMsg(error instanceof Error ? error.message : "Unable to complete the weather action.");
     } finally {
       setBusy(false);
     }
@@ -262,6 +266,8 @@ export default function AdminCommandCenterPage() {
       setFocusCoords({ lat: 28.645, lon: 77.2, zoom: 11.2 });
       setActionMsg("Simulation reset; live Open-Meteo 35-pt grid restored.");
       await refreshAll();
+    } catch (error) {
+      setActionMsg(error instanceof Error ? error.message : "Unable to complete the weather action.");
     } finally {
       setBusy(false);
     }
@@ -279,9 +285,11 @@ export default function AdminCommandCenterPage() {
         severity: advSeverity,
       });
       setAdvMessage("");
-      setActionMsg("Advisory broadcast pushed to connected PWA clients.");
+      setActionMsg("Advisory published.");
       setShowSimModal(false);
       await refreshAll();
+    } catch (error) {
+      setActionMsg(error instanceof Error ? error.message : "Unable to complete the weather action.");
     } finally {
       setBusy(false);
     }
@@ -597,7 +605,7 @@ export default function AdminCommandCenterPage() {
                               e.stopPropagation();
                               handleTriggerCheckin(z.zoneId);
                             }}
-                            title="Trigger Polly Senior Check-in"
+                            title="Trigger senior check-in"
                             className="rounded border border-white/10 bg-white/[0.04] px-1.5 py-0.5 font-mono text-[9px] text-zinc-300 hover:border-amber-400/40 hover:text-amber-300"
                           >
                             CHK
@@ -1108,7 +1116,7 @@ export default function AdminCommandCenterPage() {
                   </select>
                   <button
                     type="button"
-                    disabled={busy || adminUser.adminTier === "CAMP"}
+                    disabled={busy || adminUser.adminTier !== "HQ" || !zones.some((zone) => zone.zoneId === simZoneId)}
                     onClick={handleSimulateColdSnap}
                     className="rounded-lg bg-red-600 px-3.5 py-2 font-mono text-xs font-semibold text-white hover:bg-red-500 disabled:opacity-40"
                   >
