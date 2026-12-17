@@ -4,6 +4,8 @@ import dynamic from "next/dynamic";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { useRouter } from "next/navigation";
 import { X } from "lucide-react";
+import DotMatrixChart from "@/components/DotMatrixChart";
+import HierarchyGraph from "@/components/HierarchyGraph";
 import { api, loadStoredUser } from "@/lib/apiClient";
 import { makeMockJudgeUser } from "@/lib/mockData";
 import { connectRealtime } from "@/lib/wsClient";
@@ -22,25 +24,6 @@ import {
 
 const DelhiTacticalMap = dynamic(() => import("@/components/DelhiTacticalMap"), { ssr: false });
 
-function Sparkline({ values, color }: { values: number[]; color: string }) {
-  if (!values.length) return null;
-  const min = Math.min(...values);
-  const max = Math.max(...values);
-  const span = max - min || 1;
-  const pts = values
-    .map((v, i) => {
-      const x = (i / Math.max(1, values.length - 1)) * 52;
-      const y = 16 - ((v - min) / span) * 14;
-      return `${x.toFixed(1)},${y.toFixed(1)}`;
-    })
-    .join(" ");
-  return (
-    <svg width="54" height="18" className="shrink-0 overflow-visible">
-      <polyline fill="none" stroke={color} strokeWidth="1.4" points={pts} />
-    </svg>
-  );
-}
-
 export default function AdminCommandCenterPage() {
   const router = useRouter();
   const [adminUser, setAdminUser] = useState<UserProfile>(() => {
@@ -48,12 +31,14 @@ export default function AdminCommandCenterPage() {
     return stored && stored.role === "admin" ? stored : makeMockJudgeUser("admin", "HQ", null);
   });
 
+  const [viewMode, setViewMode] = useState<"MAP" | "HIERARCHY">("MAP");
   const [zones, setZones] = useState<Zone[]>([]);
   const [shelters, setShelters] = useState<Shelter[]>([]);
   const [volunteers, setVolunteers] = useState<MapVolunteer[]>([]);
   const [members, setMembers] = useState<MapMemberPin[]>([]);
   const [incidents, setIncidents] = useState<Incident[]>([]);
   const [selectedIncident, setSelectedIncident] = useState<Incident | null>(null);
+  const [selectedZone, setSelectedZone] = useState<Zone | null>(null);
   const [nearest, setNearest] = useState<{ volunteers: NearestVolunteer[]; shelters: Shelter[] }>({
     volunteers: [],
     shelters: [],
@@ -80,6 +65,9 @@ export default function AdminCommandCenterPage() {
     setIncidents(inc);
     setSelectedIncident((prev) =>
       prev ? inc.find((i) => i.incidentId === prev.incidentId) || prev : null
+    );
+    setSelectedZone((prev) =>
+      prev ? z.find((zn) => zn.zoneId === prev.zoneId) || prev : z[0] ?? null
     );
   }, []);
 
@@ -165,59 +153,121 @@ export default function AdminCommandCenterPage() {
     [volunteers]
   );
 
+  // Live execution tape entries derived from actual incident timelines
+  const liveTape = useMemo(
+    () =>
+      incidents
+        .flatMap((inc) =>
+          inc.timeline.map((t) => ({
+            id: `${inc.incidentId}_${t.event}`,
+            code: inc.incidentId.toUpperCase(),
+            event: t.event,
+            detail: t.detail,
+            severity: inc.triage.severityScore,
+          }))
+        )
+        .slice(-6)
+        .reverse(),
+    [incidents]
+  );
+
+  const inspectedZone =
+    zones.find((z) => z.zoneId === selectedIncident?.zoneId) || selectedZone || zones[0];
+
   return (
-    <div className="relative h-screen w-screen overflow-hidden bg-[#02050c] text-slate-100">
-      {/* FULL-PAGE 2D DELHI MAP LAYER */}
+    <div className="relative h-screen w-screen overflow-hidden bg-[#060507] text-stone-100">
+      {/* FULL-PAGE BACKGROUND: 2D DELHI MAP OR CURVED BEZIER HIERARCHY GRAPH */}
       <div className="fixed inset-0 z-0">
-        <DelhiTacticalMap
-          adminUser={adminUser}
-          zones={zones}
-          shelters={shelters}
-          volunteers={volunteers}
-          members={members}
-          incidents={incidents}
-          selectedIncidentId={selectedIncident?.incidentId ?? null}
-          onSelectIncident={openIncident}
-          onSelectZone={(z) => setSimZoneId(z.zoneId)}
-          onSelectShelter={() => {}}
-        />
+        {viewMode === "MAP" ? (
+          <DelhiTacticalMap
+            adminUser={adminUser}
+            zones={zones}
+            shelters={shelters}
+            volunteers={volunteers}
+            members={members}
+            incidents={incidents}
+            selectedIncidentId={selectedIncident?.incidentId ?? null}
+            onSelectIncident={openIncident}
+            onSelectZone={(z) => {
+              setSelectedZone(z);
+              setSimZoneId(z.zoneId);
+            }}
+            onSelectShelter={() => {}}
+          />
+        ) : (
+          <HierarchyGraph
+            adminUser={adminUser}
+            zones={zones}
+            shelters={shelters}
+            volunteers={volunteers}
+            members={members}
+            incidents={incidents}
+            selectedIncidentId={selectedIncident?.incidentId ?? null}
+            onSelectIncident={openIncident}
+            onSelectZone={(z) => {
+              setSelectedZone(z);
+              setSelectedIncident(null);
+            }}
+          />
+        )}
       </div>
 
-      {/* TOP FLOATING FROSTED-GLASS TELEMETRY BAR */}
-      <header className="fp-glass fixed left-3 right-3 top-3 z-30 flex flex-wrap items-center justify-between gap-3 px-4 py-2">
+      {/* TOP FLOATING FROSTED-GLASS HEADER (Image 2 Style) */}
+      <header className="fp-glass fixed left-3 right-3 top-3 z-30 flex flex-wrap items-center justify-between gap-3 rounded-2xl px-4 py-2.5">
         <div className="flex items-center gap-3">
           <div className="flex items-center gap-2">
-            <span className="h-2 w-2 bg-cyan-400" />
-            <span className="font-mono text-xs font-bold tracking-widest text-white">
-              FROSTPULSE // NCT DELHI
+            <span className="h-2.5 w-2.5 rounded-full bg-amber-400 shadow-[0_0_8px_rgba(251,191,36,0.75)]" />
+            <span className="text-sm font-bold tracking-wide text-stone-100">
+              FrostPulse <span className="font-mono text-[11px] font-normal text-amber-300/90">// NCT DELHI</span>
             </span>
           </div>
-          <span className="border-l border-slate-700/80 pl-3 font-mono text-[10px] tracking-wider text-cyan-300">
-            SCOPE: {adminUser.adminTier || "HQ"}
-            {adminUser.scopeId ? ` [${adminUser.scopeId}]` : " [ALL WARDS]"}
-          </span>
+
+          {/* Primary View Mode Switcher */}
+          <div className="flex rounded-xl border border-amber-500/25 bg-black/40 p-0.5 font-mono text-[10px]">
+            <button
+              onClick={() => setViewMode("MAP")}
+              className={`rounded-lg px-3 py-1 font-semibold transition ${
+                viewMode === "MAP"
+                  ? "bg-amber-500/25 text-amber-200 shadow-inner"
+                  : "text-stone-400 hover:text-stone-200"
+              }`}
+            >
+              2D MAP
+            </button>
+            <button
+              onClick={() => setViewMode("HIERARCHY")}
+              className={`rounded-lg px-3 py-1 font-semibold transition ${
+                viewMode === "HIERARCHY"
+                  ? "bg-red-500/25 text-red-200 shadow-inner"
+                  : "text-stone-400 hover:text-stone-200"
+              }`}
+            >
+              HIERARCHY
+            </button>
+          </div>
         </div>
 
-        {/* Pure Tabular Telemetry Strip (zero decorative icons) */}
-        <div className="hidden items-center gap-6 font-mono text-[11px] lg:flex">
+        {/* Clean Tabular Telemetry Strip */}
+        <div className="hidden items-center gap-6 font-mono text-[11px] xl:flex">
           <div>
-            <span className="text-slate-400">SOS/ACTIVE </span>
-            <span className="font-bold text-rose-400">{String(incidents.length).padStart(2, "0")}</span>
+            <span className="text-stone-400">ACTIVE SOS </span>
+            <span className="font-bold text-red-400">{String(incidents.length).padStart(2, "0")}</span>
           </div>
           <div>
-            <span className="text-slate-400">CRITICAL WARDS </span>
+            <span className="text-stone-400">CRITICAL ZONES </span>
             <span className="font-bold text-amber-400">{String(criticalCount).padStart(2, "0")}</span>
           </div>
           <div>
-            <span className="text-slate-400">UNITS READY </span>
-            <span className="font-bold text-emerald-400">{String(readyVolunteers).padStart(2, "0")}</span>
+            <span className="text-stone-400">UNITS READY </span>
+            <span className="font-bold text-amber-200">{String(readyVolunteers).padStart(2, "0")}</span>
           </div>
           <div>
-            <span className="text-slate-400">SUB-WARDS </span>
-            <span className="font-bold text-cyan-300">290</span>
+            <span className="text-stone-400">SCOPE </span>
+            <span className="font-bold text-stone-200">{adminUser.adminTier || "HQ"}</span>
           </div>
         </div>
 
+        {/* Right Controls */}
         <div className="flex items-center gap-2 font-mono text-[11px]">
           <select
             aria-label="Jurisdiction Scope"
@@ -226,7 +276,7 @@ export default function AdminCommandCenterPage() {
               const [tier, id] = e.target.value.split(":");
               switchScope(tier as AdminTier, id || null);
             }}
-            className="border border-cyan-500/30 bg-[#030814]/90 px-2.5 py-1 text-[11px] text-slate-200 focus:border-cyan-400 focus:outline-none"
+            className="rounded-xl border border-amber-500/25 bg-[#0d0a08]/90 px-3 py-1.5 text-[11px] text-amber-100 focus:border-amber-400 focus:outline-none"
           >
             <option value="HQ:">HQ // ALL DELHI</option>
             <option value="WARD:zone_jahangirpuri">WARD // JAHANGIRPURI</option>
@@ -237,271 +287,353 @@ export default function AdminCommandCenterPage() {
           {adminUser.adminTier === "HQ" && (
             <button
               onClick={() => setSimOpen(true)}
-              className="border border-amber-500/50 bg-amber-500/15 px-2.5 py-1 font-semibold text-amber-300 transition hover:bg-amber-500/25"
+              className="rounded-xl border border-red-500/45 bg-red-500/15 px-3 py-1.5 font-semibold text-red-200 transition hover:bg-red-500/25"
             >
-              COLD-SNAP SIM
+              + Cold-Snap Sim
             </button>
           )}
           <button
             onClick={() => router.push("/app")}
-            className="border border-slate-700 bg-slate-900/60 px-2.5 py-1 text-slate-300 transition hover:border-cyan-500/50 hover:text-white"
+            className="rounded-xl border border-stone-700/80 bg-black/40 px-3 py-1.5 text-stone-300 transition hover:border-amber-500/40 hover:text-white"
           >
-            MOBILE PWA
+            Mobile PWA
           </button>
         </div>
       </header>
 
-      {/* LEFT FLOATING FROSTED-GLASS TELEMETRY RAIL */}
-      <aside className="fp-glass fp-hud-corners fixed bottom-16 left-3 top-16 z-20 flex w-[300px] flex-col overflow-hidden">
-        <div className="flex border-b border-cyan-500/20 font-mono text-[10px] font-semibold tracking-wider">
+      {/* LEFT FLOATING FROSTED-GLASS RAIL (Incident Queue + Wards + Execution Tape) */}
+      <aside className="fp-glass fixed bottom-16 left-3 top-[70px] z-20 flex w-[290px] flex-col overflow-hidden rounded-2xl">
+        <div className="flex border-b border-amber-500/15 font-mono text-[10px] font-semibold tracking-wider">
           <button
             onClick={() => setLeftTab("INCIDENTS")}
-            className={`flex-1 py-2 transition ${
+            className={`flex-1 py-2.5 transition ${
               leftTab === "INCIDENTS"
-                ? "border-b-2 border-cyan-400 bg-cyan-500/10 text-cyan-200"
-                : "text-slate-400 hover:text-slate-200"
+                ? "border-b-2 border-red-500 bg-red-500/10 text-red-200"
+                : "text-stone-400 hover:text-stone-200"
             }`}
           >
-            QUEUE ({incidents.length})
+            ACTIVE ({incidents.length})
           </button>
           <button
             onClick={() => setLeftTab("WARDS")}
-            className={`flex-1 py-2 transition ${
+            className={`flex-1 py-2.5 transition ${
               leftTab === "WARDS"
-                ? "border-b-2 border-cyan-400 bg-cyan-500/10 text-cyan-200"
-                : "text-slate-400 hover:text-slate-200"
+                ? "border-b-2 border-amber-400 bg-amber-500/10 text-amber-200"
+                : "text-stone-400 hover:text-stone-200"
             }`}
           >
-            ZONES ({zones.length})
+            WARDS ({zones.length})
           </button>
         </div>
 
-        <div className="fp-scroll flex-1 overflow-y-auto divide-y divide-slate-800/70">
-          {leftTab === "INCIDENTS" ? (
-            incidents.map((inc) => {
-              const inScope = isInJurisdiction(
-                { zoneId: inc.zoneId, targetShelterId: inc.targetShelterId ?? undefined },
-                adminUser
-              );
-              const selected = selectedIncident?.incidentId === inc.incidentId;
-              return (
-                <button
-                  key={inc.incidentId}
-                  disabled={!inScope}
-                  onClick={() => openIncident(inc)}
-                  className={`w-full px-3.5 py-2.5 text-left transition ${
-                    !inScope
-                      ? "cursor-not-allowed opacity-30"
-                      : selected
-                      ? "bg-cyan-500/15"
-                      : "hover:bg-white/[0.04]"
-                  }`}
-                >
-                  <div className="flex items-center justify-between font-mono text-[10px]">
+        <div className="fp-scroll flex-1 overflow-y-auto divide-y divide-stone-800/70">
+          {leftTab === "INCIDENTS"
+            ? incidents.map((inc) => {
+                const inScope = isInJurisdiction(
+                  { zoneId: inc.zoneId, targetShelterId: inc.targetShelterId ?? undefined },
+                  adminUser
+                );
+                const selected = selectedIncident?.incidentId === inc.incidentId;
+                return (
+                  <button
+                    key={inc.incidentId}
+                    disabled={!inScope}
+                    onClick={() => openIncident(inc)}
+                    className={`w-full px-3.5 py-2.5 text-left transition ${
+                      !inScope
+                        ? "cursor-not-allowed opacity-30"
+                        : selected
+                        ? "bg-red-500/15"
+                        : "hover:bg-amber-500/[0.06]"
+                    }`}
+                  >
+                    <div className="flex items-center justify-between font-mono text-[10px]">
+                      <span className={inc.type === "SOS" ? "font-bold text-red-400" : "font-bold text-amber-300"}>
+                        {inc.type} · {inc.incidentId.toUpperCase()}
+                      </span>
+                      <span className="text-stone-300">SEV {inc.triage.severityScore}/10</span>
+                    </div>
+                    <div className="mt-1 text-xs font-medium text-stone-100">{inc.reporterName}</div>
+                    <div className="mt-0.5 flex items-center justify-between font-mono text-[10px] text-stone-400">
+                      <span>{inc.zoneName}</span>
+                      <span>{inc.status}</span>
+                    </div>
+                  </button>
+                );
+              })
+            : zones.map((z) => {
+                const inScope =
+                  adminUser.adminTier === "CAMP"
+                    ? shelters.some((s) => s.shelterId === adminUser.scopeId && s.zoneId === z.zoneId)
+                    : isInJurisdiction({ zoneId: z.zoneId }, adminUser);
+                return (
+                  <button
+                    key={z.zoneId}
+                    disabled={!inScope}
+                    onClick={() => {
+                      setSelectedZone(z);
+                      setSelectedIncident(null);
+                    }}
+                    className={`flex w-full items-center justify-between px-3.5 py-2 text-left transition ${
+                      inScope ? "hover:bg-amber-500/[0.06]" : "cursor-not-allowed opacity-30"
+                    }`}
+                  >
+                    <div>
+                      <div className="font-mono text-[11px] font-semibold text-stone-200">
+                        {z.wardCode} · {z.name}
+                      </div>
+                      <div className="font-mono text-[10px] text-stone-400">
+                        ΔT {z.deltaT6h}°C · FOG {z.visibilityM}m
+                      </div>
+                    </div>
                     <span
-                      className={
-                        inc.type === "SOS"
-                          ? "font-bold text-rose-400"
-                          : inc.type === "UNHOUSED"
-                          ? "font-bold text-cyan-300"
-                          : "font-bold text-amber-300"
-                      }
+                      className={`font-mono text-xs font-bold ${
+                        z.riskLevel === "CRITICAL" ? "text-red-400" : "text-amber-300"
+                      }`}
                     >
-                      {inc.type} // {inc.incidentId.toUpperCase()}
+                      {z.tempC}°C
                     </span>
-                    <span className="text-slate-300">SEV {inc.triage.severityScore}/10</span>
-                  </div>
-                  <div className="mt-1 text-xs font-medium text-slate-100">{inc.reporterName}</div>
-                  <div className="mt-0.5 flex items-center justify-between font-mono text-[10px] text-slate-400">
-                    <span>{inc.zoneName}</span>
-                    <span>{inc.status}</span>
-                  </div>
-                  {inc.campStatus !== "NONE" && (
-                    <div className="mt-1 font-mono text-[10px] text-purple-300">
-                      CAMP: {inc.campStatus}
-                    </div>
-                  )}
-                </button>
-              );
-            })
-          ) : (
-            zones.map((z) => {
-              const inScope =
-                adminUser.adminTier === "CAMP"
-                  ? shelters.some((s) => s.shelterId === adminUser.scopeId && s.zoneId === z.zoneId)
-                  : isInJurisdiction({ zoneId: z.zoneId }, adminUser);
-              const color =
-                z.riskLevel === "CRITICAL"
-                  ? "#ef4444"
-                  : z.riskLevel === "WATCH"
-                  ? "#f59e0b"
-                  : "#10b981";
-              return (
-                <div
-                  key={z.zoneId}
-                  className={`flex items-center justify-between px-3.5 py-2 ${
-                    inScope ? "" : "opacity-30"
-                  }`}
-                >
-                  <div>
-                    <div className="font-mono text-[11px] font-semibold text-slate-200">
-                      {z.wardCode} · {z.name}
-                    </div>
-                    <div className="font-mono text-[10px] text-slate-400">
-                      ΔT {z.deltaT6h}°C · FOG {z.visibilityM}m
-                    </div>
-                  </div>
-                  <div className="flex items-center gap-2.5">
-                    <Sparkline values={z.tempHistory6h} color={color} />
-                    <span className="font-mono text-xs font-bold" style={{ color }}>
-                      {z.tempC}°
-                    </span>
-                  </div>
-                </div>
-              );
-            })
-          )}
+                  </button>
+                );
+              })}
+        </div>
+
+        {/* Image-3 Style Compact Execution Tape */}
+        <div className="border-t border-amber-500/20 bg-black/35 px-3 py-2 font-mono text-[9.5px]">
+          <div className="mb-1 text-[9px] font-bold tracking-wider text-amber-400">
+            LIVE EXECUTION TAPE
+          </div>
+          <div className="space-y-1 text-stone-400">
+            {liveTape.slice(0, 3).map((item) => (
+              <div key={item.id} className="truncate">
+                <span className={item.severity >= 8 ? "text-red-400" : "text-amber-300"}>
+                  {item.code}
+                </span>{" "}
+                · {item.event}
+              </div>
+            ))}
+          </div>
         </div>
       </aside>
 
-      {/* RIGHT FLOATING FROSTED-GLASS DISPATCH CONSOLE (Opens cleanly on selection) */}
-      {selectedIncident && (
-        <aside className="fp-glass fp-hud-corners fp-scroll fixed bottom-16 right-3 top-16 z-20 flex w-[340px] flex-col overflow-y-auto p-4">
-          <div className="flex items-start justify-between border-b border-slate-800 pb-3">
-            <div>
-              <div className="font-mono text-[10px] font-bold tracking-wider text-cyan-400">
-                {selectedIncident.type} // {selectedIncident.status}
-              </div>
-              <h3 className="mt-1 text-base font-bold text-white">
-                {selectedIncident.reporterName}
-              </h3>
-            </div>
-            <button
-              onClick={() => setSelectedIncident(null)}
-              className="p-1 text-slate-400 hover:text-white"
-              aria-label="Close Dispatch Console"
-            >
-              <X className="h-4 w-4" />
-            </button>
-          </div>
-
-          <div className="border-b border-slate-800/80 py-3">
-            <div className="flex items-center justify-between font-mono text-[10px] text-slate-400">
-              <span>BEDROCK CLINICAL TRIAGE</span>
-              <span className="font-bold text-rose-400">
-                SEVERITY {selectedIncident.triage.severityScore}/10
-              </span>
-            </div>
-            <p className="mt-1.5 text-xs leading-relaxed text-slate-300">
-              {selectedIncident.triage.rationale}
-            </p>
-            <ul className="mt-2 space-y-1 font-mono text-[10.5px] text-slate-400">
-              {selectedIncident.triage.checklist.map((item, idx) => (
-                <li key={idx}>0{idx + 1}. {item}</li>
-              ))}
-            </ul>
-          </div>
-
-          {(adminUser.adminTier === "HQ" || adminUser.adminTier === "WARD") && (
-            <div className="space-y-2 border-b border-slate-800/80 py-3 font-mono text-[11px]">
-              <div className="text-[10px] font-semibold tracking-wider text-cyan-300">
-                RESPONDER & CAMP DISPATCH
-              </div>
-              <select
-                value={selectedVolunteerId}
-                onChange={(e) => setSelectedVolunteerId(e.target.value)}
-                className="w-full border border-slate-700 bg-[#030814]/90 px-2.5 py-1.5 text-[11px] focus:border-cyan-400 focus:outline-none"
-              >
-                {nearest.volunteers.map((v) => (
-                  <option key={v.userId} value={v.userId}>
-                    {v.name} — {v.distanceM}m ({v.etaMin}m ETA)
-                  </option>
-                ))}
-              </select>
-              <select
-                value={selectedShelterId}
-                onChange={(e) => setSelectedShelterId(e.target.value)}
-                className="w-full border border-slate-700 bg-[#030814]/90 px-2.5 py-1.5 text-[11px] focus:border-cyan-400 focus:outline-none"
-              >
-                <option value="">No Camp Relief Order</option>
-                {nearest.shelters.map((s) => (
-                  <option key={s.shelterId} value={s.shelterId}>
-                    {s.name} ({s.distanceM}m)
-                  </option>
-                ))}
-              </select>
-              <input
-                value={reliefItemsText}
-                onChange={(e) => setReliefItemsText(e.target.value)}
-                placeholder="Relief items..."
-                className="w-full border border-slate-700 bg-[#030814]/90 px-2.5 py-1.5 text-[11px] focus:border-cyan-400 focus:outline-none"
-              />
-              <button
-                onClick={handleAssign}
-                className="w-full border border-cyan-400/60 bg-cyan-500/20 py-2 font-semibold text-cyan-200 transition hover:bg-cyan-500/30"
-              >
-                ASSIGN & DISPATCH
-              </button>
-            </div>
-          )}
-
-          {(adminUser.adminTier === "CAMP" || adminUser.adminTier === "HQ") &&
-            selectedIncident.targetShelterId && (
-              <div className="space-y-2 border-b border-slate-800/80 py-3 font-mono text-[10px]">
-                <div className="text-purple-300">
-                  CAMP HANDOFF // {selectedIncident.campStatus}
+      {/* RIGHT FLOATING FROSTED-GLASS INSPECTOR PANEL (Image 2 Style) */}
+      {(selectedIncident || viewMode === "HIERARCHY") && (
+        <aside className="fp-glass fp-scroll fixed bottom-16 right-3 top-[70px] z-20 flex w-[350px] flex-col overflow-y-auto rounded-2xl p-4">
+          {selectedIncident ? (
+            <>
+              <div className="flex items-start justify-between border-b border-amber-500/15 pb-3">
+                <div>
+                  <span className="rounded-md border border-red-500/40 bg-red-500/15 px-2 py-0.5 font-mono text-[10px] font-semibold text-red-300">
+                    {selectedIncident.type} // {selectedIncident.status}
+                  </span>
+                  <h3 className="mt-2 text-lg font-bold leading-snug text-stone-100">
+                    {selectedIncident.reporterName}
+                  </h3>
+                  <p className="mt-0.5 font-mono text-[11px] text-stone-400">
+                    {selectedIncident.zoneName} · {selectedIncident.notes}
+                  </p>
                 </div>
-                <div className="grid grid-cols-3 gap-1.5">
-                  {(["PREPARING", "HANDED_OVER", "ARRIVED"] as CampStatus[]).map((st) => (
-                    <button
-                      key={st}
-                      onClick={() => handleCampStatus(st)}
-                      className="border border-purple-400/40 bg-purple-500/15 py-1.5 font-semibold text-purple-200 hover:bg-purple-500/25"
-                    >
-                      {st.replace("_", " ")}
-                    </button>
+                <button
+                  onClick={() => setSelectedIncident(null)}
+                  className="rounded-lg p-1 text-stone-400 hover:bg-white/10 hover:text-white"
+                  aria-label="Close Inspector"
+                >
+                  <X className="h-4 w-4" />
+                </button>
+              </div>
+
+              {/* Image-2 Style Dot-Matrix Telemetry Block */}
+              <div className="my-3 rounded-xl border border-amber-500/20 bg-black/35 p-3">
+                <div className="flex items-center justify-between font-mono text-[10px] text-stone-400">
+                  <span>THERMAL & SEVERITY INDEX</span>
+                  <span className="rounded border border-amber-500/30 px-1.5 py-0.5 text-amber-300">
+                    {inspectedZone?.riskLevel || "CRITICAL"}
+                  </span>
+                </div>
+                <div className="mt-2 flex items-end justify-between">
+                  <div>
+                    <div className="font-mono text-2xl font-bold text-stone-100">
+                      {selectedIncident.triage.severityScore}
+                      <span className="text-sm text-stone-400">/10</span>
+                    </div>
+                    <div className="font-mono text-[10px] text-red-400">
+                      ΔT {inspectedZone?.deltaT6h ?? -11.4}°C (6h)
+                    </div>
+                  </div>
+                  <DotMatrixChart
+                    values={inspectedZone?.tempHistory6h || [18, 15, 13, 10, 8, 6]}
+                    accent={selectedIncident.triage.severityScore >= 8 ? "red" : "gold"}
+                  />
+                </div>
+              </div>
+
+              {/* 2x2 Crisp Summary Grid */}
+              <div className="grid grid-cols-2 gap-2 font-mono text-[11px]">
+                <div className="rounded-xl border border-stone-800/90 bg-black/25 p-2.5">
+                  <div className="text-base font-bold text-amber-300">
+                    {inspectedZone?.visibilityM ?? 95}m
+                  </div>
+                  <div className="text-[10px] text-stone-400">Fog Visibility</div>
+                </div>
+                <div className="rounded-xl border border-stone-800/90 bg-black/25 p-2.5">
+                  <div className="text-base font-bold text-stone-100">
+                    {selectedIncident.campStatus}
+                  </div>
+                  <div className="text-[10px] text-stone-400">Camp Handoff</div>
+                </div>
+              </div>
+
+              {/* Bedrock Clinical Triage */}
+              <div className="mt-3 border-t border-amber-500/15 pt-3">
+                <div className="font-mono text-[10px] font-semibold text-amber-300">
+                  BEDROCK CLINICAL TRIAGE
+                </div>
+                <p className="mt-1 text-xs leading-relaxed text-stone-300">
+                  {selectedIncident.triage.rationale}
+                </p>
+                <ul className="mt-2 space-y-1 font-mono text-[10.5px] text-stone-400">
+                  {selectedIncident.triage.checklist.map((item, idx) => (
+                    <li key={idx}>0{idx + 1}. {item}</li>
                   ))}
-                </div>
+                </ul>
               </div>
-            )}
 
-          {adminUser.adminTier !== "HQ" && (
-            <button
-              onClick={handleRequestBackup}
-              className="mt-3 w-full border border-amber-500/50 bg-amber-500/15 py-2 font-mono text-[10.5px] font-semibold text-amber-300"
-            >
-              REQUEST HQ CROSS-WARD BACKUP
-            </button>
-          )}
-
-          <div className="pt-3 font-mono text-[10px]">
-            <div className="mb-1.5 text-slate-400">EXECUTION TIMELINE</div>
-            <div className="space-y-1.5 text-slate-300">
-              {selectedIncident.timeline.map((t, i) => (
-                <div key={i} className="border-l border-cyan-500/40 pl-2">
-                  <div className="font-semibold text-cyan-200">{t.event}</div>
-                  <div className="text-slate-400">{t.detail}</div>
+              {/* HQ / Ward Dispatch Controls */}
+              {(adminUser.adminTier === "HQ" || adminUser.adminTier === "WARD") && (
+                <div className="mt-3 space-y-2 border-t border-amber-500/15 pt-3 font-mono text-[11px]">
+                  <div className="text-[10px] font-semibold text-amber-300">
+                    ASSIGN RESPONDER & CAMP
+                  </div>
+                  <select
+                    value={selectedVolunteerId}
+                    onChange={(e) => setSelectedVolunteerId(e.target.value)}
+                    className="w-full rounded-lg border border-stone-700 bg-[#0d0a08] px-2.5 py-1.5 text-[11px] focus:border-amber-400 focus:outline-none"
+                  >
+                    {nearest.volunteers.map((v) => (
+                      <option key={v.userId} value={v.userId}>
+                        {v.name} — {v.distanceM}m ({v.etaMin}m ETA)
+                      </option>
+                    ))}
+                  </select>
+                  <select
+                    value={selectedShelterId}
+                    onChange={(e) => setSelectedShelterId(e.target.value)}
+                    className="w-full rounded-lg border border-stone-700 bg-[#0d0a08] px-2.5 py-1.5 text-[11px] focus:border-amber-400 focus:outline-none"
+                  >
+                    <option value="">No Camp Order</option>
+                    {nearest.shelters.map((s) => (
+                      <option key={s.shelterId} value={s.shelterId}>
+                        {s.name} ({s.distanceM}m)
+                      </option>
+                    ))}
+                  </select>
+                  <input
+                    value={reliefItemsText}
+                    onChange={(e) => setReliefItemsText(e.target.value)}
+                    className="w-full rounded-lg border border-stone-700 bg-[#0d0a08] px-2.5 py-1.5 text-[11px] focus:border-amber-400 focus:outline-none"
+                  />
+                  <button
+                    onClick={handleAssign}
+                    className="w-full rounded-xl border border-amber-400/60 bg-amber-500/20 py-2 font-semibold text-amber-200 transition hover:bg-amber-500/30"
+                  >
+                    Assign & Notify Camp
+                  </button>
                 </div>
-              ))}
-            </div>
-          </div>
+              )}
+
+              {/* Camp Desk Handoff */}
+              {(adminUser.adminTier === "CAMP" || adminUser.adminTier === "HQ") &&
+                selectedIncident.targetShelterId && (
+                  <div className="mt-3 space-y-2 border-t border-amber-500/15 pt-3 font-mono text-[10px]">
+                    <div className="text-amber-300">
+                      CAMP HANDOFF ({selectedIncident.campStatus})
+                    </div>
+                    <div className="grid grid-cols-3 gap-1.5">
+                      {(["PREPARING", "HANDED_OVER", "ARRIVED"] as CampStatus[]).map((st) => (
+                        <button
+                          key={st}
+                          onClick={() => handleCampStatus(st)}
+                          className="rounded-lg border border-amber-500/35 bg-amber-500/10 py-1.5 font-semibold text-amber-200 hover:bg-amber-500/25"
+                        >
+                          {st.replace("_", " ")}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+                )}
+
+              {adminUser.adminTier !== "HQ" && (
+                <button
+                  onClick={handleRequestBackup}
+                  className="mt-3 w-full rounded-xl border border-red-500/45 bg-red-500/15 py-2 font-mono text-[10.5px] font-semibold text-red-200"
+                >
+                  Request HQ Backup
+                </button>
+              )}
+            </>
+          ) : (
+            inspectedZone && (
+              <>
+                <div className="border-b border-amber-500/15 pb-3">
+                  <span className="rounded-md border border-amber-500/35 bg-amber-500/15 px-2 py-0.5 font-mono text-[10px] font-semibold text-amber-300">
+                    WARD // {inspectedZone.wardCode}
+                  </span>
+                  <h3 className="mt-2 text-lg font-bold text-stone-100">{inspectedZone.name}</h3>
+                  <p className="font-mono text-[11px] text-stone-400">
+                    Select any incident node on the Bezier tree or 2D map to dispatch.
+                  </p>
+                </div>
+
+                <div className="my-3 rounded-xl border border-amber-500/20 bg-black/35 p-3">
+                  <div className="flex items-center justify-between font-mono text-[10px] text-stone-400">
+                    <span>6-HOUR THERMAL DROP</span>
+                    <span className="text-red-400">{inspectedZone.deltaT6h}°C</span>
+                  </div>
+                  <div className="mt-2 flex items-end justify-between">
+                    <div className="font-mono text-2xl font-bold text-amber-300">
+                      {inspectedZone.tempC}°C
+                    </div>
+                    <DotMatrixChart
+                      values={inspectedZone.tempHistory6h}
+                      accent={inspectedZone.riskLevel === "CRITICAL" ? "red" : "gold"}
+                    />
+                  </div>
+                </div>
+
+                <div className="grid grid-cols-2 gap-2 font-mono text-[11px]">
+                  <div className="rounded-xl border border-stone-800/90 bg-black/25 p-2.5">
+                    <div className="text-base font-bold text-stone-100">
+                      {inspectedZone.visibilityM}m
+                    </div>
+                    <div className="text-[10px] text-stone-400">Visibility</div>
+                  </div>
+                  <div className="rounded-xl border border-stone-800/90 bg-black/25 p-2.5">
+                    <div className="text-base font-bold text-red-400">
+                      {inspectedZone.activeIncidentCount}
+                    </div>
+                    <div className="text-[10px] text-stone-400">Active Incidents</div>
+                  </div>
+                </div>
+              </>
+            )
+          )}
         </aside>
       )}
 
-      {/* HQ COLD-SNAP SIMULATOR MODAL (Frosted Glass) */}
+      {/* HQ COLD-SNAP SIMULATOR MODAL */}
       {simOpen && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 backdrop-blur-sm p-4">
-          <div className="fp-glass fp-hud-corners w-full max-w-md p-5 font-mono">
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 p-4 backdrop-blur-sm">
+          <div className="fp-glass w-full max-w-md rounded-2xl p-5 font-mono">
             <div className="text-xs font-bold tracking-wider text-amber-300">
-              WEATHER OVERRIDE // COLD-SNAP SIMULATOR
+              COLD-SNAP & FOG SIMULATOR
             </div>
-            <p className="mt-1.5 font-sans text-xs text-slate-300">
-              Simulates an 11.4°C drop and 90m dense fog across the selected NCT Delhi ward.
+            <p className="mt-1.5 font-sans text-xs text-stone-300">
+              Injects an 11.4°C overnight temperature plunge and 90m dense fog across a Delhi ward.
             </p>
             <select
               value={simZoneId}
               onChange={(e) => setSimZoneId(e.target.value)}
-              className="mt-4 w-full border border-slate-700 bg-[#030814]/90 px-3 py-2 text-xs text-slate-100"
+              className="mt-4 w-full rounded-xl border border-stone-700 bg-[#0d0a08] px-3 py-2 text-xs text-stone-100"
             >
               {zones.map((z) => (
                 <option key={z.zoneId} value={z.zoneId}>
@@ -512,21 +644,21 @@ export default function AdminCommandCenterPage() {
             <div className="mt-4 flex gap-2 text-xs">
               <button
                 onClick={triggerColdSnap}
-                className="flex-1 border border-rose-500/60 bg-rose-600/30 py-2 font-semibold text-rose-200 hover:bg-rose-600/45"
+                className="flex-1 rounded-xl border border-red-500/60 bg-red-600/30 py-2 font-semibold text-red-200 hover:bg-red-600/45"
               >
-                INJECT -11.4°C DROP
+                Inject -11.4°C Drop
               </button>
               <button
                 onClick={resetDemo}
-                className="border border-slate-700 px-3 py-2 text-slate-300 hover:text-white"
+                className="rounded-xl border border-stone-700 px-3 py-2 text-stone-300 hover:text-white"
               >
-                RESET
+                Reset
               </button>
               <button
                 onClick={() => setSimOpen(false)}
-                className="border border-slate-700 px-3 py-2 text-slate-400 hover:text-white"
+                className="rounded-xl border border-stone-700 px-3 py-2 text-stone-400 hover:text-white"
               >
-                CLOSE
+                Close
               </button>
             </div>
           </div>

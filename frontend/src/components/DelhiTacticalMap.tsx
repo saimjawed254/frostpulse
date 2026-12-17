@@ -12,17 +12,17 @@ import {
   type Zone,
 } from "@/types/frostpulse";
 
-export type HudTheme = "CYBER_CYAN" | "AMBER_GRID" | "MONOCHROME";
+export type HudTheme = "GOLD_CRIMSON" | "CRIMSON_OPS" | "OBSIDIAN";
 
 interface LayerVisibility {
   zones: boolean;
   subZones: boolean;
+  routes: boolean;
   admins: boolean;
   drivers: boolean;
   volunteers: boolean;
   members: boolean;
   incidents: boolean;
-  gridOverlay: boolean;
 }
 
 interface DelhiTacticalMapProps {
@@ -42,36 +42,36 @@ const THEME_CONFIG: Record<
   HudTheme,
   { bg: string; water: string; majorRoad: string; minorRoad: string; border: string; label: string }
 > = {
-  CYBER_CYAN: {
-    bg: "#02060f",
-    water: "#062134",
-    majorRoad: "#0ea5e9",
-    minorRoad: "#0c233a",
-    border: "#38bdf8",
-    label: "CYBER",
+  GOLD_CRIMSON: {
+    bg: "#070607",
+    water: "#190a0c",
+    majorRoad: "#d97706",
+    minorRoad: "#291c0d",
+    border: "#f59e0b",
+    label: "GOLD/RED",
   },
-  AMBER_GRID: {
-    bg: "#070503",
-    water: "#1a1308",
-    majorRoad: "#f59e0b",
-    minorRoad: "#291d0c",
-    border: "#fbbf24",
-    label: "AMBER",
+  CRIMSON_OPS: {
+    bg: "#090406",
+    water: "#1f080e",
+    majorRoad: "#dc2626",
+    minorRoad: "#2a1116",
+    border: "#ef4444",
+    label: "CRIMSON",
   },
-  MONOCHROME: {
-    bg: "#06080d",
-    water: "#0e131d",
-    majorRoad: "#64748b",
-    minorRoad: "#1a2232",
-    border: "#94a3b8",
-    label: "MONO",
+  OBSIDIAN: {
+    bg: "#070709",
+    water: "#131318",
+    majorRoad: "#78716c",
+    minorRoad: "#1f1d1b",
+    border: "#a8a29e",
+    label: "OBSIDIAN",
   },
 };
 
 const RISK_HEX: Record<Zone["riskLevel"], string> = {
   CRITICAL: "#ef4444",
   WATCH: "#f59e0b",
-  NORMAL: "#10b981",
+  NORMAL: "#a16207",
 };
 
 interface GeoFeatureCollection {
@@ -104,18 +104,18 @@ export default function DelhiTacticalMap({
   } | null>(null);
 
   const [mapReady, setMapReady] = useState(false);
-  const [theme, setTheme] = useState<HudTheme>("CYBER_CYAN");
+  const [theme, setTheme] = useState<HudTheme>("GOLD_CRIMSON");
   const [cursorCoord, setCursorCoord] = useState({ lat: 28.65, lon: 77.18 });
   const [hoveredWard, setHoveredWard] = useState<string | null>(null);
   const [layers, setLayers] = useState<LayerVisibility>({
     zones: true,
     subZones: true,
+    routes: true,
     admins: true,
     drivers: true,
     volunteers: true,
     members: true,
     incidents: true,
-    gridOverlay: true,
   });
 
   const applyVectorTheme = (map: maplibregl.Map, t: HudTheme) => {
@@ -139,12 +139,12 @@ export default function DelhiTacticalMap({
             layer.id.includes("primary") ||
             layer.id.includes("highway");
           map.setPaintProperty(layer.id, "line-color", isMajor ? cfg.majorRoad : cfg.minorRoad);
-          map.setPaintProperty(layer.id, "line-opacity", isMajor ? 0.55 : 0.35);
+          map.setPaintProperty(layer.id, "line-opacity", isMajor ? 0.52 : 0.34);
         } else if (layer.type === "symbol") {
-          map.setPaintProperty(layer.id, "text-opacity", 0.45);
+          map.setPaintProperty(layer.id, "text-opacity", 0.4);
         }
       } catch {
-        // Ignore layers without matching paint properties
+        // Ignore layers without matching properties
       }
     }
     if (map.getLayer("fp-delhi-border")) {
@@ -196,25 +196,27 @@ export default function DelhiTacticalMap({
       map.addSource("fp-subzones", { type: "geojson", data: subZonesRes });
       map.addSource("fp-outside-mask", { type: "geojson", data: maskRes });
       map.addSource("fp-delhi-boundary", { type: "geojson", data: boundaryRes });
+      map.addSource("fp-routes", {
+        type: "geojson",
+        data: { type: "FeatureCollection", features: [] },
+      });
 
-      // 1. Contiguous 10 Delhi Zones (zero gaps)
       map.addLayer({
         id: "fp-zones-fill",
         type: "fill",
         source: "fp-zones",
         paint: {
-          "fill-color": ["coalesce", ["get", "color"], "#10b981"],
+          "fill-color": ["coalesce", ["get", "color"], "#d97706"],
           "fill-opacity": ["coalesce", ["get", "fillOpacity"], 0.14],
         },
       });
 
-      // 2. Contiguous 290 Real Delhi Municipal Wards (Sub-Zones)
       map.addLayer({
         id: "fp-subzones-fill",
         type: "fill",
         source: "fp-subzones",
         paint: {
-          "fill-color": ["coalesce", ["get", "color"], "#38bdf8"],
+          "fill-color": ["coalesce", ["get", "color"], "#f59e0b"],
           "fill-opacity": ["coalesce", ["get", "fillOpacity"], 0.04],
         },
       });
@@ -223,48 +225,57 @@ export default function DelhiTacticalMap({
         type: "line",
         source: "fp-subzones",
         paint: {
-          "line-color": ["coalesce", ["get", "lineColor"], "#38bdf8"],
+          "line-color": ["coalesce", ["get", "lineColor"], "#f59e0b"],
           "line-width": 0.65,
-          "line-opacity": ["coalesce", ["get", "lineOpacity"], 0.35],
+          "line-opacity": ["coalesce", ["get", "lineOpacity"], 0.28],
         },
       });
 
-      // 3. Zone Outer Borders
       map.addLayer({
         id: "fp-zones-line",
         type: "line",
         source: "fp-zones",
         paint: {
-          "line-color": ["coalesce", ["get", "color"], "#38bdf8"],
-          "line-width": ["coalesce", ["get", "lineWidth"], 1.8],
+          "line-color": ["coalesce", ["get", "color"], "#f59e0b"],
+          "line-width": ["coalesce", ["get", "lineWidth"], 1.7],
           "line-opacity": ["coalesce", ["get", "lineOpacity"], 0.85],
         },
       });
 
-      // 4. Gray-out everything outside NCT Delhi
+      // Gold & Crimson Dispatch Vector Routes (Camp -> Volunteer/Driver -> Incident)
+      map.addLayer({
+        id: "fp-routes-line",
+        type: "line",
+        source: "fp-routes",
+        paint: {
+          "line-color": ["coalesce", ["get", "color"], "#ef4444"],
+          "line-width": 2.4,
+          "line-dasharray": [2, 1.5],
+          "line-opacity": 0.92,
+        },
+      });
+
       map.addLayer({
         id: "fp-outside-mask-fill",
         type: "fill",
         source: "fp-outside-mask",
         paint: {
-          "fill-color": "#02050c",
-          "fill-opacity": 0.86,
+          "fill-color": "#040305",
+          "fill-opacity": 0.88,
         },
       });
 
-      // 5. Crisp NCT Delhi Outer Perimeter
       map.addLayer({
         id: "fp-delhi-border",
         type: "line",
         source: "fp-delhi-boundary",
         paint: {
           "line-color": THEME_CONFIG[theme].border,
-          "line-width": 2.2,
+          "line-width": 2,
           "line-opacity": 0.9,
         },
       });
 
-      // 6. Zone Telemetry Labels
       map.addLayer({
         id: "fp-zone-labels",
         type: "symbol",
@@ -276,8 +287,8 @@ export default function DelhiTacticalMap({
           "text-allow-overlap": true,
         },
         paint: {
-          "text-color": ["coalesce", ["get", "labelColor"], "#e2e8f0"],
-          "text-halo-color": "#02060f",
+          "text-color": ["coalesce", ["get", "labelColor"], "#fef3c7"],
+          "text-halo-color": "#070607",
           "text-halo-width": 1.6,
         },
       });
@@ -325,7 +336,6 @@ export default function DelhiTacticalMap({
     applyVectorTheme(map, theme);
   }, [theme, mapReady]);
 
-  // Synchronize live Zone thermal state, Sub-Zones, Jurisdiction Gray-Out & Entity Markers
   useEffect(() => {
     const map = mapRef.current;
     const baseGeo = baseGeoRef.current;
@@ -343,20 +353,20 @@ export default function DelhiTacticalMap({
               adminUser.adminTier === "CAMP"
                 ? shelters.some((s) => s.shelterId === adminUser.scopeId && s.zoneId === zoneId)
                 : isInJurisdiction({ zoneId }, adminUser);
-            const color = inScope && z ? RISK_HEX[z.riskLevel] : "#334155";
+            const color = inScope && z ? RISK_HEX[z.riskLevel] : "#3f3a36";
             return {
               ...feat,
               properties: {
                 ...feat.properties,
                 inScope,
                 color,
-                fillOpacity: inScope ? 0.16 : 0.06,
+                fillOpacity: inScope ? 0.16 : 0.05,
                 lineWidth: inScope ? 1.8 : 0.9,
-                lineOpacity: inScope ? 0.9 : 0.25,
+                lineOpacity: inScope ? 0.9 : 0.24,
                 label: z
                   ? `${z.wardCode} ${z.name.toUpperCase()}\n${z.tempC}°C · ΔT ${z.deltaT6h}°C`
                   : String(feat.properties.name),
-                labelColor: inScope ? "#f1f5f9" : "#475569",
+                labelColor: inScope ? "#fef3c7" : "#57534e",
               },
             };
           })
@@ -373,26 +383,77 @@ export default function DelhiTacticalMap({
               adminUser.adminTier === "CAMP"
                 ? shelters.some((s) => s.shelterId === adminUser.scopeId && s.zoneId === zoneId)
                 : isInJurisdiction({ zoneId }, adminUser);
-            const color = inScope && z ? RISK_HEX[z.riskLevel] : "#334155";
+            const color = inScope && z ? RISK_HEX[z.riskLevel] : "#3f3a36";
             return {
               ...feat,
               properties: {
                 ...feat.properties,
                 inScope,
                 color,
-                fillOpacity: inScope ? 0.05 : 0.02,
-                lineColor: inScope ? THEME_CONFIG[theme].border : "#334155",
-                lineOpacity: inScope ? 0.34 : 0.12,
+                fillOpacity: inScope ? 0.05 : 0.015,
+                lineColor: inScope ? THEME_CONFIG[theme].border : "#3f3a36",
+                lineOpacity: inScope ? 0.3 : 0.12,
               },
             };
           })
         : [],
     };
 
+    // Active Gold & Red Dispatch Routes
+    const routeFeatures: GeoFeatureCollection = {
+      type: "FeatureCollection",
+      features: layers.routes
+        ? incidents
+            .filter((inc) => inc.assignedVolunteer || inc.targetShelterId)
+            .flatMap((inc) => {
+              const inScope = isInJurisdiction(
+                { zoneId: inc.zoneId, targetShelterId: inc.targetShelterId ?? undefined },
+                adminUser
+              );
+              if (!inScope) return [];
+              const items: GeoFeatureCollection["features"] = [];
+              const vol = inc.assignedVolunteer
+                ? volunteers.find((v) => v.userId === inc.assignedVolunteer?.userId)
+                : null;
+              const shl = inc.targetShelterId
+                ? shelters.find((s) => s.shelterId === inc.targetShelterId)
+                : null;
+
+              if (vol && shl) {
+                items.push({
+                  type: "Feature",
+                  properties: { color: "#f59e0b" },
+                  geometry: {
+                    type: "LineString",
+                    coordinates: [
+                      [shl.lon, shl.lat],
+                      [vol.lon, vol.lat],
+                    ],
+                  },
+                });
+              }
+              if (vol) {
+                items.push({
+                  type: "Feature",
+                  properties: { color: "#ef4444" },
+                  geometry: {
+                    type: "LineString",
+                    coordinates: [
+                      [vol.lon, vol.lat],
+                      [inc.lon, inc.lat],
+                    ],
+                  },
+                });
+              }
+              return items;
+            })
+        : [],
+    };
+
     (map.getSource("fp-zones") as maplibregl.GeoJSONSource)?.setData(enrichedZones as never);
     (map.getSource("fp-subzones") as maplibregl.GeoJSONSource)?.setData(enrichedSubZones as never);
+    (map.getSource("fp-routes") as maplibregl.GeoJSONSource)?.setData(routeFeatures as never);
 
-    // Rebuild floating entity markers above the map layers
     markersRef.current.forEach((m) => m.remove());
     markersRef.current = [];
 
@@ -401,7 +462,7 @@ export default function DelhiTacticalMap({
       markersRef.current.push(m);
     };
 
-    // HQ / Camps / Shelters / Clinics
+    // Camps / Shelters / Clinics (Gold & Warm Crimson Admin Nodes)
     if (layers.admins) {
       for (const s of shelters) {
         const inScope = isInJurisdiction({ zoneId: s.zoneId, shelterId: s.shelterId }, adminUser);
@@ -410,11 +471,10 @@ export default function DelhiTacticalMap({
         el.title = `${s.name} · Beds ${s.bedsOpen}/${s.bedsTotal}`;
         el.style.pointerEvents = inScope ? "auto" : "none";
         el.style.opacity = inScope ? "1" : "0.22";
-        el.className = "group relative flex items-center justify-center";
-        const color =
-          s.type === "CLINIC" ? "#38bdf8" : s.type === "RELIEF_CAMP" ? "#a855f7" : "#818cf8";
+        const border =
+          s.type === "CLINIC" ? "#ef4444" : s.type === "RELIEF_CAMP" ? "#fbbf24" : "#d97706";
         el.innerHTML = `
-          <div style="border-color:${color};background:rgba(2,6,15,0.88)" class="flex h-5 w-5 items-center justify-center border font-mono text-[9px] font-bold text-slate-100">
+          <div style="border-color:${border};background:rgba(12,9,8,0.9)" class="flex h-5 w-5 items-center justify-center rounded border font-mono text-[9px] font-bold text-amber-100">
             ${s.type === "CLINIC" ? "H+" : s.type === "RELIEF_CAMP" ? "C" : "S"}
           </div>
         `;
@@ -437,14 +497,14 @@ export default function DelhiTacticalMap({
       el.title = `${v.name} · ${v.vehicle || v.skills.join(", ")}`;
       if (isDriver) {
         el.innerHTML = `
-          <div class="border border-cyan-400/80 bg-[#020a14]/90 px-1.5 py-0.5 font-mono text-[9px] font-bold tracking-tight text-cyan-300">
+          <div class="rounded border border-amber-400/80 bg-[#140d07]/95 px-1.5 py-0.5 font-mono text-[9px] font-bold text-amber-200 shadow-[0_0_10px_rgba(245,158,11,0.35)]">
             ▲ DRV
           </div>
         `;
       } else {
         el.innerHTML = `
-          <div class="h-3 w-3 rotate-45 border border-emerald-200 ${
-            v.available ? "bg-emerald-500" : "bg-slate-600"
+          <div class="h-3 w-3 rotate-45 border border-amber-200 ${
+            v.available ? "bg-amber-500" : "bg-stone-600"
           }"></div>
         `;
       }
@@ -460,13 +520,13 @@ export default function DelhiTacticalMap({
         el.style.pointerEvents = inScope ? "auto" : "none";
         el.style.opacity = inScope ? "0.95" : "0.2";
         el.title = `${m.name} (${m.age}) · ${m.riskTag}`;
-        const dotColor = m.checkinStatus === "OK" ? "bg-slate-400" : "bg-amber-400";
-        el.innerHTML = `<div class="h-2.5 w-2.5 rounded-full border border-[#02050c] ${dotColor}"></div>`;
+        const dotColor = m.checkinStatus === "OK" ? "bg-stone-400" : "bg-amber-400";
+        el.innerHTML = `<div class="h-2.5 w-2.5 rounded-full border border-black ${dotColor}"></div>`;
         addMarker(m.lon, m.lat, el);
       }
     }
 
-    // Live Incidents (Target Reticles)
+    // Live Incidents + Image-1 Style Floating Angled Dispatch Callout
     if (layers.incidents) {
       for (const inc of incidents) {
         const inScope = isInJurisdiction(
@@ -475,20 +535,31 @@ export default function DelhiTacticalMap({
         );
         const isSelected = inc.incidentId === selectedIncidentId;
         const color = !inScope
-          ? "#475569"
+          ? "#57534e"
           : inc.type === "SOS"
           ? "#ef4444"
           : inc.type === "UNHOUSED"
-          ? "#06b6d4"
-          : "#f59e0b";
+          ? "#f59e0b"
+          : "#fb923c";
 
         const el = document.createElement("button");
         el.type = "button";
         el.style.pointerEvents = inScope ? "auto" : "none";
-        el.style.opacity = inScope ? "1" : "0.25";
-        el.title = `[${inc.type}] ${inc.reporterName} · Severity ${inc.triage.severityScore}/10`;
+        el.style.opacity = inScope ? "1" : "0.24";
+        el.title = `[${inc.type}] ${inc.reporterName} · SEV ${inc.triage.severityScore}/10`;
         el.className = "relative flex items-center justify-center";
+
+        const dispatchCallout =
+          inScope && inc.assignedVolunteer
+            ? `<div class="pointer-events-none absolute bottom-9 left-5 w-44 rounded border border-amber-400/50 bg-[#0b0808]/90 px-2.5 py-1.5 text-left shadow-xl backdrop-blur-md">
+                 <div class="font-mono text-[8.5px] font-bold tracking-wider text-amber-300">DISPATCH IN PROGRESS</div>
+                 <div class="font-mono text-[11px] font-bold text-white">${inc.assignedVolunteer.etaMin ?? 2} MIN ETA · ${inc.incidentId.toUpperCase()}</div>
+                 <div class="truncate font-mono text-[8.5px] text-stone-400">${inc.assignedVolunteer.name}</div>
+               </div>`
+            : "";
+
         el.innerHTML = `
+          ${dispatchCallout}
           <div style="border-color:${color}" class="${
             inScope ? "fp-reticle-spin" : ""
           } flex h-8 w-8 items-center justify-center rounded-full border border-dashed ${
@@ -496,7 +567,7 @@ export default function DelhiTacticalMap({
           }">
             <div style="background:${color}" class="h-2.5 w-2.5 rounded-full"></div>
           </div>
-          <span style="border-color:${color};color:${color}" class="absolute -top-4 whitespace-nowrap border bg-[#02050c]/95 px-1 font-mono text-[8.5px] font-bold">
+          <span style="border-color:${color};color:${color}" class="absolute -top-4 whitespace-nowrap rounded border bg-[#070607]/95 px-1 font-mono text-[8.5px] font-bold">
             ${inc.type} ${inc.triage.severityScore}/10
           </span>
         `;
@@ -523,20 +594,16 @@ export default function DelhiTacticalMap({
     setLayers((prev) => ({ ...prev, [key]: !prev[key] }));
 
   return (
-    <div className="relative h-full w-full overflow-hidden bg-[#02050c]">
+    <div className="relative h-full w-full overflow-hidden bg-[#060507]">
       <div ref={containerRef} className="h-full w-full" />
 
-      {layers.gridOverlay && (
-        <div className="fp-tactical-grid pointer-events-none fixed inset-0 z-10" />
-      )}
-
       {/* Bottom Floating Frosted-Glass Telemetry & Layer Control Strip */}
-      <div className="fp-glass fp-hud-corners fixed bottom-3 left-1/2 z-30 flex -translate-x-1/2 flex-wrap items-center gap-3 px-3.5 py-2 font-mono text-[10px]">
-        <div className="flex items-center gap-2 border-r border-slate-700/70 pr-3 text-cyan-300">
+      <div className="fp-glass fixed bottom-3 left-1/2 z-30 flex -translate-x-1/2 flex-wrap items-center gap-3 rounded-xl px-3.5 py-2 font-mono text-[10px]">
+        <div className="flex items-center gap-2 border-r border-amber-500/20 pr-3 text-amber-300">
           <span>{cursorCoord.lat}°N</span>
           <span>{cursorCoord.lon}°E</span>
           {hoveredWard && (
-            <span className="hidden border-l border-slate-700 pl-2 text-amber-300 md:inline">
+            <span className="hidden border-l border-amber-500/20 pl-2 text-red-300 md:inline">
               {hoveredWard}
             </span>
           )}
@@ -547,21 +614,21 @@ export default function DelhiTacticalMap({
             [
               ["zones", "ZONES"],
               ["subZones", "WARDS(290)"],
-              ["drivers", "▲ DRIVERS"],
+              ["routes", "ROUTES"],
+              ["drivers", "▲ DRV"],
               ["volunteers", "◆ VOL"],
               ["members", "● MEM"],
               ["admins", "⬡ CAMPS"],
               ["incidents", "◎ SOS"],
-              ["gridOverlay", "GRID"],
             ] as [keyof LayerVisibility, string][]
           ).map(([k, label]) => (
             <button
               key={k}
               onClick={() => toggleLayer(k)}
-              className={`border px-1.5 py-0.5 text-[9.5px] transition ${
+              className={`rounded border px-1.5 py-0.5 text-[9.5px] transition ${
                 layers[k]
-                  ? "border-cyan-400/50 bg-cyan-500/15 text-cyan-200"
-                  : "border-slate-800 bg-transparent text-slate-500 hover:text-slate-300"
+                  ? "border-amber-400/50 bg-amber-500/15 text-amber-200"
+                  : "border-stone-800 bg-transparent text-stone-500 hover:text-stone-300"
               }`}
             >
               {label}
@@ -569,15 +636,15 @@ export default function DelhiTacticalMap({
           ))}
         </div>
 
-        <div className="flex items-center gap-1 border-l border-slate-700/70 pl-3">
+        <div className="flex items-center gap-1 border-l border-amber-500/20 pl-3">
           {(Object.keys(THEME_CONFIG) as HudTheme[]).map((t) => (
             <button
               key={t}
               onClick={() => setTheme(t)}
-              className={`border px-1.5 py-0.5 text-[9.5px] ${
+              className={`rounded border px-1.5 py-0.5 text-[9.5px] ${
                 theme === t
-                  ? "border-amber-400/60 bg-amber-500/15 text-amber-300"
-                  : "border-slate-800 text-slate-500 hover:text-slate-300"
+                  ? "border-red-500/60 bg-red-500/20 text-red-200"
+                  : "border-stone-800 text-stone-500 hover:text-stone-300"
               }`}
             >
               {THEME_CONFIG[t].label}
