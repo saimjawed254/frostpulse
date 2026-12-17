@@ -2,6 +2,19 @@ AWSTemplateFormatVersion: '2010-09-09'
 Transform: AWS::Serverless-2016-10-31
 Description: FrostPulse Root SAM Template (Zero-VPC Serverless Stack)
 
+Parameters:
+  FrontendOrigin:
+    Type: String
+    Default: http://localhost:3000
+    AllowedPattern: '^(https://[^/:*\s]+|http://localhost:[0-9]+)$'
+    Description: Exact browser origin without a trailing slash
+  AdminInviteCode:
+    Type: String
+    NoEcho: true
+    Default: ''
+    AllowedPattern: '^([A-Za-z0-9_-]{32,128})?$'
+    Description: Optional random invitation code. Empty disables public admin enrollment.
+
 Globals:
   Function:
     Runtime: python3.12
@@ -18,6 +31,187 @@ Globals:
         CONNECTIONS_TABLE: FrostPulse_Connections
 
 Resources:
+  ServerlessHttpApi:
+    Type: AWS::Serverless::HttpApi
+    Properties:
+      StageName: $default
+      CorsConfiguration:
+        AllowOrigins:
+          - !Ref FrontendOrigin
+        AllowHeaders: [Content-Type, Authorization]
+        AllowMethods: [GET, POST, PATCH, PUT, OPTIONS]
+      DefaultRouteSettings:
+        ThrottlingBurstLimit: 20
+        ThrottlingRateLimit: 10
+      Auth:
+        Authorizers:
+          CognitoJwt:
+            IdentitySource: "$request.header.Authorization"
+            JwtConfiguration:
+              issuer: !Sub "https://cognito-idp.${AWS::Region}.${AWS::URLSuffix}/${AuthUserPool}"
+              audience:
+                - !Ref AuthUserPoolClient
+
+  AuthUserPool:
+    Type: AWS::Cognito::UserPool
+    Properties:
+      UserPoolName: !Sub "${AWS::StackName}-users"
+      UserPoolTier: LITE
+      UsernameAttributes: [email]
+      UsernameConfiguration:
+        CaseSensitive: false
+      AutoVerifiedAttributes: [email]
+      UserAttributeUpdateSettings:
+        AttributesRequireVerificationBeforeUpdate: [email]
+      VerificationMessageTemplate:
+        DefaultEmailOption: CONFIRM_WITH_CODE
+      Policies:
+        PasswordPolicy:
+          MinimumLength: 8
+          RequireLowercase: true
+          RequireUppercase: true
+          RequireNumbers: true
+          RequireSymbols: true
+      Schema:
+        - Name: account_role
+          AttributeDataType: String
+          Mutable: false
+          StringAttributeConstraints:
+            MinLength: '5'
+            MaxLength: '6'
+
+  AuthUserPoolClient:
+    Type: AWS::Cognito::UserPoolClient
+    Properties:
+      UserPoolId: !Ref AuthUserPool
+      ClientName: frostpulse-auth
+      GenerateSecret: true
+      PreventUserExistenceErrors: ENABLED
+      EnableTokenRevocation: true
+      ExplicitAuthFlows: [ALLOW_USER_PASSWORD_AUTH, ALLOW_REFRESH_TOKEN_AUTH]
+      ReadAttributes: [email, email_verified, name, phone_number, "custom:account_role"]
+      WriteAttributes: [email, name, phone_number, "custom:account_role"]
+      IdTokenValidity: 10
+      AccessTokenValidity: 10
+      RefreshTokenValidity: 1
+      TokenValidityUnits:
+        IdToken: minutes
+        AccessToken: minutes
+        RefreshToken: days
+
+  UsersTable:
+    Type: AWS::DynamoDB::Table
+    DeletionPolicy: Retain
+    UpdateReplacePolicy: Retain
+    Properties:
+      TableName: FrostPulse_Users
+      BillingMode: PROVISIONED
+      ProvisionedThroughput:
+        ReadCapacityUnits: 5
+        WriteCapacityUnits: 5
+      AttributeDefinitions:
+        - AttributeName: userId
+          AttributeType: S
+        - AttributeName: role
+          AttributeType: S
+      KeySchema:
+        - AttributeName: userId
+          KeyType: HASH
+      GlobalSecondaryIndexes:
+        - IndexName: role-index
+          KeySchema:
+            - AttributeName: role
+              KeyType: HASH
+          Projection:
+            ProjectionType: ALL
+          ProvisionedThroughput:
+            ReadCapacityUnits: 5
+            WriteCapacityUnits: 5
+      TimeToLiveSpecification:
+        AttributeName: expiresAt
+        Enabled: true
+
+  AuthFunction:
+    Type: AWS::Serverless::Function
+    Properties:
+      CodeUri: ../backend/
+      Handler: lambdas.auth.handler.handler
+      Environment:
+        Variables:
+          USERS_TABLE: !Ref UsersTable
+          USER_POOL_ID: !Ref AuthUserPool
+          USER_POOL_CLIENT_ID: !Ref AuthUserPoolClient
+          ADMIN_INVITE_CODE: !Ref AdminInviteCode
+      Policies:
+        - Statement:
+            - Effect: Allow
+              Action: cognito-idp:DescribeUserPoolClient
+              Resource: !GetAtt AuthUserPool.Arn
+            - Effect: Allow
+              Action: [dynamodb:GetItem, dynamodb:PutItem, dynamodb:UpdateItem]
+              Resource: !GetAtt UsersTable.Arn
+      Events:
+        Signup:
+          Type: HttpApi
+          Properties:
+            ApiId: !Ref ServerlessHttpApi
+            Path: /auth/signup
+            Method: POST
+        Login:
+          Type: HttpApi
+          Properties:
+            ApiId: !Ref ServerlessHttpApi
+            Path: /auth/login
+            Method: POST
+        Verify:
+          Type: HttpApi
+          Properties:
+            ApiId: !Ref ServerlessHttpApi
+            Path: /auth/verify
+            Method: POST
+        Resend:
+          Type: HttpApi
+          Properties:
+            ApiId: !Ref ServerlessHttpApi
+            Path: /auth/resend-verification
+            Method: POST
+        Refresh:
+          Type: HttpApi
+          Properties:
+            ApiId: !Ref ServerlessHttpApi
+            Path: /auth/refresh
+            Method: POST
+        Logout:
+          Type: HttpApi
+          Properties:
+            ApiId: !Ref ServerlessHttpApi
+            Path: /auth/logout
+            Method: POST
+        GetProfile:
+          Type: HttpApi
+          Properties:
+            ApiId: !Ref ServerlessHttpApi
+            Path: /users/me
+            Method: GET
+            Auth:
+              Authorizer: CognitoJwt
+        UpdateProfile:
+          Type: HttpApi
+          Properties:
+            ApiId: !Ref ServerlessHttpApi
+            Path: /users/me/profile
+            Method: PUT
+            Auth:
+              Authorizer: CognitoJwt
+        UpdateDuty:
+          Type: HttpApi
+          Properties:
+            ApiId: !Ref ServerlessHttpApi
+            Path: /users/me/duty
+            Method: PATCH
+            Auth:
+              Authorizer: CognitoJwt
+
   HealthFunction:
     Type: AWS::Serverless::Function
     Properties:
@@ -38,6 +232,7 @@ Resources:
         HealthApi:
           Type: HttpApi
           Properties:
+            ApiId: !Ref ServerlessHttpApi
             Path: /health
             Method: GET
 
