@@ -1,26 +1,51 @@
 @import "tailwindcss";
-@import "leaflet/dist/leaflet.css";
+@import "maplibre-gl/dist/maplibre-gl.css";
 
 :root {
   color-scheme: dark;
 }
 
 body {
-  background-color: #050914;
+  background-color: #030712;
   color: #e2e8f0;
   font-family: Inter, system-ui, -apple-system, sans-serif;
 }
 
-.leaflet-container {
-  background: #070d1c;
-  font-family: inherit;
+.maplibregl-map {
+  font-family: "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, monospace;
 }
 
-.fp-pulse {
-  animation: fpPulse 1.6s infinite ease-in-out;
+.fp-scanlines {
+  background-image: repeating-linear-gradient(
+    to bottom,
+    rgba(34, 211, 238, 0.03) 0px,
+    rgba(34, 211, 238, 0.03) 1px,
+    transparent 1px,
+    transparent 4px
+  );
 }
 
-@keyframes fpPulse {
+.fp-tactical-grid {
+  background-image:
+    linear-gradient(to right, rgba(34, 211, 238, 0.05) 1px, transparent 1px),
+    linear-gradient(to bottom, rgba(34, 211, 238, 0.05) 1px, transparent 1px);
+  background-size: 48px 48px;
+}
+
+@keyframes fpSpinSlow {
+  from { transform: rotate(0deg); }
+  to { transform: rotate(360deg); }
+}
+
+@keyframes fpPulseRing {
   0%, 100% { transform: scale(1); opacity: 0.95; }
-  50% { transform: scale(1.25); opacity: 0.5; }
+  50% { transform: scale(1.22); opacity: 0.45; }
+}
+
+.fp-reticle-spin {
+  animation: fpSpinSlow 6s linear infinite;
+}
+
+.fp-pulse-ring {
+  animation: fpPulseRing 1.5s ease-in-out infinite;
 }

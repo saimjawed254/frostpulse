@@ -21,6 +21,7 @@ import {
   type AdminTier,
   type CampStatus,
   type Incident,
+  type MapMemberPin,
   type MapVolunteer,
   type NearestVolunteer,
   type Shelter,
@@ -28,7 +29,7 @@ import {
   type Zone,
 } from "@/types/frostpulse";
 
-const CityMap = dynamic(() => import("@/components/CityMap"), { ssr: false });
+const DelhiTacticalMap = dynamic(() => import("@/components/DelhiTacticalMap"), { ssr: false });
 
 export default function AdminCommandCenterPage() {
   const router = useRouter();
@@ -40,6 +41,7 @@ export default function AdminCommandCenterPage() {
   const [zones, setZones] = useState<Zone[]>([]);
   const [shelters, setShelters] = useState<Shelter[]>([]);
   const [volunteers, setVolunteers] = useState<MapVolunteer[]>([]);
+  const [members, setMembers] = useState<MapMemberPin[]>([]);
   const [incidents, setIncidents] = useState<Incident[]>([]);
   const [selectedIncident, setSelectedIncident] = useState<Incident | null>(null);
   const [nearest, setNearest] = useState<{ volunteers: NearestVolunteer[]; shelters: Shelter[] }>({
@@ -53,15 +55,17 @@ export default function AdminCommandCenterPage() {
   const [simZoneId, setSimZoneId] = useState("zone_jahangirpuri");
 
   const refreshAll = useCallback(async () => {
-    const [z, s, v, inc] = await Promise.all([
+    const [z, s, v, m, inc] = await Promise.all([
       api.zones.list(),
       api.shelters.list(),
       api.volunteers.list(),
+      api.members.list(),
       api.incidents.list("ACTIVE"),
     ]);
     setZones(z);
     setShelters(s);
     setVolunteers(v);
+    setMembers(m);
     setIncidents(inc);
     setSelectedIncident((prev) =>
       prev ? inc.find((i) => i.incidentId === prev.incidentId) || prev : null
@@ -306,11 +310,12 @@ export default function AdminCommandCenterPage() {
 
         {/* Center Interactive Map */}
         <section className="relative overflow-hidden lg:col-span-6">
-          <CityMap
+          <DelhiTacticalMap
             adminUser={adminUser}
             zones={zones}
             shelters={shelters}
             volunteers={volunteers}
+            members={members}
             incidents={incidents}
             selectedIncidentId={selectedIncident?.incidentId ?? null}
             onSelectIncident={openIncident}

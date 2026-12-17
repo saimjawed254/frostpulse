@@ -53,6 +53,17 @@ export interface AuthResponse {
 
 export type ZoneRiskLevel = "NORMAL" | "WATCH" | "CRITICAL";
 
+export interface SubZone {
+  subZoneId: string;
+  zoneId: string;
+  code: string; // e.g. "N-04.A"
+  name: string;
+  polygonCoords: [number, number][]; // [lat, lon]
+  riskLevel: ZoneRiskLevel;
+  tempC: number;
+  activeAlerts: number;
+}
+
 export interface Zone {
   zoneId: string;
   name: string;
@@ -61,6 +72,7 @@ export interface Zone {
   lon: number;
   radiusM: number;
   polygonCoords: [number, number][];
+  subZones?: SubZone[];
   tempC: number;
   feelsLikeC: number;
   deltaT6h: number;
@@ -156,15 +168,30 @@ export interface Incident {
   createdAt: string;
 }
 
+export type MapUnitRole = "RELIEF_DRIVER" | "VOLUNTEER" | "MEMBER" | "ADMIN_NODE";
+
 export interface MapVolunteer {
   userId: string;
   name: string;
+  unitRole?: MapUnitRole;
   zoneId: string;
   lat: number;
   lon: number;
   available: boolean;
   skills: string[];
+  vehicle?: string;
   activeIncidentId?: string | null;
+}
+
+export interface MapMemberPin {
+  userId: string;
+  name: string;
+  zoneId: string;
+  lat: number;
+  lon: number;
+  age: number;
+  riskTag: string;
+  checkinStatus: "OK" | "PENDING" | "NEED_RUNNER";
 }
 
 export interface NearestVolunteer {

@@ -2,6 +2,7 @@ import {
   makeMockJudgeUser,
   MOCK_CHECKINS,
   MOCK_INCIDENTS,
+  MOCK_MEMBERS,
   MOCK_SHELTERS,
   MOCK_VOLUNTEERS,
   MOCK_ZONES,
@@ -13,6 +14,7 @@ import type {
   CheckIn,
   Incident,
   IncidentStatus,
+  MapMemberPin,
   MapVolunteer,
   NearestVolunteer,
   Shelter,
@@ -232,6 +234,12 @@ export const api = {
         return res.volunteers;
       }
       return MOCK_VOLUNTEERS;
+    },
+  },
+
+  members: {
+    async list(): Promise<MapMemberPin[]> {
+      return MOCK_MEMBERS;
     },
   },
 

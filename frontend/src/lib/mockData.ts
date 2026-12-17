@@ -1,10 +1,13 @@
 import type {
   CheckIn,
   Incident,
+  MapMemberPin,
   MapVolunteer,
   Shelter,
+  SubZone,
   UserProfile,
   Zone,
+  ZoneRiskLevel,
 } from "@/types/frostpulse";
 
 const now = () => new Date().toISOString();
@@ -18,7 +21,42 @@ function box(lat: number, lon: number, dLat = 0.013, dLon = 0.016): [number, num
   ];
 }
 
-export const MOCK_ZONES: Zone[] = [
+function makeSubZones(
+  zoneId: string,
+  wardCode: string,
+  name: string,
+  lat: number,
+  lon: number,
+  baseTemp: number,
+  risk: ZoneRiskLevel,
+  dLat = 0.013,
+  dLon = 0.016
+): SubZone[] {
+  const sectors: { suffix: string; label: string; latOff: number; lonOff: number; tDelta: number }[] = [
+    { suffix: "A", label: "North Sector", latOff: dLat / 2, lonOff: -dLon / 2, tDelta: -0.4 },
+    { suffix: "B", label: "East Transit", latOff: dLat / 2, lonOff: dLon / 2, tDelta: 0.2 },
+    { suffix: "C", label: "South Core", latOff: -dLat / 2, lonOff: -dLon / 2, tDelta: -0.7 },
+    { suffix: "D", label: "West Pocket", latOff: -dLat / 2, lonOff: dLon / 2, tDelta: 0.3 },
+  ];
+  return sectors.map((s, idx) => {
+    const cLat = lat + s.latOff;
+    const cLon = lon + s.lonOff;
+    const subRisk: ZoneRiskLevel =
+      risk === "CRITICAL" && idx === 1 ? "WATCH" : risk === "WATCH" && idx === 2 ? "CRITICAL" : risk;
+    return {
+      subZoneId: `${zoneId}_${s.suffix}`,
+      zoneId,
+      code: `${wardCode}.${s.suffix}`,
+      name: `${name} · ${s.label}`,
+      polygonCoords: box(cLat, cLon, dLat / 2, dLon / 2),
+      riskLevel: subRisk,
+      tempC: Number((baseTemp + s.tDelta).toFixed(1)),
+      activeAlerts: subRisk === "CRITICAL" ? 1 : 0,
+    };
+  });
+}
+
+const RAW_ZONES: Zone[] = [
   {
     zoneId: "zone_jahangirpuri",
     name: "Jahangirpuri",
@@ -221,6 +259,11 @@ export const MOCK_ZONES: Zone[] = [
   },
 ];
 
+export const MOCK_ZONES: Zone[] = RAW_ZONES.map((z) => ({
+  ...z,
+  subZones: makeSubZones(z.zoneId, z.wardCode, z.name, z.lat, z.lon, z.tempC, z.riskLevel),
+}));
+
 export const MOCK_SHELTERS: Shelter[] = [
   {
     shelterId: "shl_01",
@@ -378,6 +421,7 @@ export const MOCK_VOLUNTEERS: MapVolunteer[] = [
   {
     userId: "usr_aarav",
     name: "Aarav Sharma",
+    unitRole: "VOLUNTEER",
     zoneId: "zone_jahangirpuri",
     lat: 28.731,
     lon: 77.1658,
@@ -387,27 +431,32 @@ export const MOCK_VOLUNTEERS: MapVolunteer[] = [
   },
   {
     userId: "usr_kavya",
-    name: "Kavya Joshi",
+    name: "Kavya Joshi (Unit R-14)",
+    unitRole: "RELIEF_DRIVER",
     zoneId: "zone_jahangirpuri",
     lat: 28.7279,
     lon: 77.1609,
     available: true,
-    skills: ["Blanket Runner", "Nurse"],
-    activeIncidentId: null,
+    skills: ["Blanket Van", "Thermal Kit"],
+    vehicle: "Eeco Relief Van DL-1C-4412",
+    activeIncidentId: "inc_502",
   },
   {
     userId: "usr_rohit",
-    name: "Rohit Mehta",
+    name: "Rohit Mehta (Unit R-02)",
+    unitRole: "RELIEF_DRIVER",
     zoneId: "zone_kashmere_gate",
     lat: 28.6669,
     lon: 77.2265,
     available: true,
-    skills: ["CPR Certified", "Car Support"],
+    skills: ["CPR Certified", "Ambulance Support"],
+    vehicle: "Rapid Rescue Van DL-2A-8810",
     activeIncidentId: null,
   },
   {
     userId: "usr_sana",
     name: "Sana Khan",
+    unitRole: "VOLUNTEER",
     zoneId: "zone_seemapuri",
     lat: 28.6852,
     lon: 77.3281,
@@ -418,12 +467,56 @@ export const MOCK_VOLUNTEERS: MapVolunteer[] = [
   {
     userId: "usr_vikram",
     name: "Vikram Bedi",
+    unitRole: "VOLUNTEER",
     zoneId: "zone_anand_vihar",
     lat: 28.648,
     lon: 77.3182,
     available: false,
     skills: ["Paramedic"],
     activeIncidentId: "inc_503",
+  },
+];
+
+export const MOCK_MEMBERS: MapMemberPin[] = [
+  {
+    userId: "usr_ramesh",
+    name: "Ramesh Verma",
+    zoneId: "zone_jahangirpuri",
+    lat: 28.7295,
+    lon: 77.1642,
+    age: 74,
+    riskTag: "HYPERTENSION · ALONE",
+    checkinStatus: "PENDING",
+  },
+  {
+    userId: "usr_savitri",
+    name: "Savitri Devi",
+    zoneId: "zone_kashmere_gate",
+    lat: 28.667,
+    lon: 77.2279,
+    age: 79,
+    riskTag: "HEART · BP MEDS",
+    checkinStatus: "NEED_RUNNER",
+  },
+  {
+    userId: "usr_harish",
+    name: "Harish Malhotra",
+    zoneId: "zone_civil_lines",
+    lat: 28.6805,
+    lon: 77.225,
+    age: 71,
+    riskTag: "ASTHMA",
+    checkinStatus: "OK",
+  },
+  {
+    userId: "usr_kamla",
+    name: "Kamla Bisht",
+    zoneId: "zone_seemapuri",
+    lat: 28.6878,
+    lon: 77.3292,
+    age: 76,
+    riskTag: "DIABETES · ALONE",
+    checkinStatus: "PENDING",
   },
 ];
 
@@ -497,7 +590,7 @@ export const MOCK_INCIDENTS: Incident[] = [
       hindiVoiceScript: "जहांगीरपुरी बस स्टैंड के पास दो बुजुर्गों को कंबल और आश्रय की तुरंत आवश्यकता है।",
       englishVoiceScript: "Two elderly unhoused individuals near Jahangirpuri bus stop require blankets and shelter transfer.",
     },
-    assignedVolunteer: { userId: "usr_kavya", name: "Kavya Joshi", distanceM: 180, etaMin: 2 },
+    assignedVolunteer: { userId: "usr_kavya", name: "Kavya Joshi (Unit R-14)", distanceM: 180, etaMin: 2 },
     targetShelterId: "shl_01",
     targetShelterName: "DUSIB Rain Basera #14 (Jahangirpuri)",
     reliefItems: ["2 Thermal Blankets", "2 Shelter Beds"],
