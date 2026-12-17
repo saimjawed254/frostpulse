@@ -7,6 +7,7 @@ import {
   mockReportUnhoused,
   mockResetDb,
   mockRespondCheckin,
+  mockSendBroadcast,
   mockTriggerColdSnap,
   mockTriggerZoneCheckin,
   mockUpdateCampStatus,
@@ -17,6 +18,7 @@ import {
 import type {
   AdminTier,
   AuthResponse,
+  BroadcastAlert,
   CampStatus,
   CheckIn,
   Incident,
@@ -482,6 +484,20 @@ export const api = {
         );
       }
       return mockReportUnhoused(payload);
+    },
+  },
+
+  broadcasts: {
+    async list(): Promise<BroadcastAlert[]> {
+      return readDb().broadcasts || [];
+    },
+    async send(payload: {
+      senderTier: AdminTier;
+      zoneId: string | null;
+      message: string;
+      severity: "INFO" | "WARNING" | "CRITICAL";
+    }): Promise<BroadcastAlert> {
+      return mockSendBroadcast(payload);
     },
   },
 

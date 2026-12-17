@@ -7,6 +7,8 @@ import {
   MOCK_ZONES,
 } from "@/lib/mockData";
 import type {
+  AdminTier,
+  BroadcastAlert,
   CampStatus,
   CheckIn,
   Incident,
@@ -21,7 +23,7 @@ import type {
   Zone,
 } from "@/types/frostpulse";
 
-const DB_KEY = "frostpulse_mock_db_v1";
+const DB_KEY = "frostpulse_mock_db_v2";
 const CHANNEL_NAME = "frostpulse_mock_bus";
 
 export interface MockDatabase {
@@ -31,6 +33,7 @@ export interface MockDatabase {
   members: MapMemberPin[];
   incidents: Incident[];
   checkins: CheckIn[];
+  broadcasts: BroadcastAlert[];
   users: Record<string, UserProfile>;
 }
 
@@ -42,6 +45,7 @@ function initialDb(): MockDatabase {
     members: structuredClone(MOCK_MEMBERS),
     incidents: structuredClone(MOCK_INCIDENTS),
     checkins: structuredClone(MOCK_CHECKINS),
+    broadcasts: [],
     users: {},
   };
 }
@@ -577,6 +581,27 @@ export function mockReportUnhoused(payload: {
   broadcastMockEvent("SOS_CREATED", inc);
   broadcastMockEvent("CAMP_TASK_ASSIGNED", inc);
   return { incident: inc, nearestShelter };
+}
+
+export function mockSendBroadcast(payload: {
+  senderTier: AdminTier;
+  zoneId: string | null;
+  message: string;
+  severity: "INFO" | "WARNING" | "CRITICAL";
+}): BroadcastAlert {
+  const db = readDb();
+  const alert: BroadcastAlert = {
+    alertId: `brd_${Math.random().toString(16).slice(2, 6)}`,
+    senderTier: payload.senderTier,
+    zoneId: payload.zoneId,
+    message: payload.message,
+    severity: payload.severity,
+    createdAt: new Date().toISOString(),
+  };
+  db.broadcasts = [alert, ...(db.broadcasts || [])].slice(0, 15);
+  writeDb(db);
+  broadcastMockEvent("BROADCAST_ALERT", alert);
+  return alert;
 }
 
 export function mockResetDb() {

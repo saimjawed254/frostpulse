@@ -231,6 +231,15 @@ export interface CheckIn {
   createdAt: string;
 }
 
+export interface BroadcastAlert {
+  alertId: string;
+  senderTier: AdminTier;
+  zoneId: string | null; // null = city-wide
+  message: string;
+  severity: "INFO" | "WARNING" | "CRITICAL";
+  createdAt: string;
+}
+
 export type WsEventType =
   | "ZONE_ALERT"
   | "CHECKIN_ALERT"
@@ -238,6 +247,7 @@ export type WsEventType =
   | "VOICE_CALL_INCOMING"
   | "ESCALATION_2KM"
   | "CAMP_TASK_ASSIGNED"
+  | "BROADCAST_ALERT"
   | "INCIDENT_UPDATED";
 
 export interface WsEnvelope<T = unknown> {

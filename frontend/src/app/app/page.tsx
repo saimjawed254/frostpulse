@@ -26,6 +26,7 @@ import { makeMockJudgeUser } from "@/lib/mockData";
 import { speakBrief, startRingtone, stopSpeech } from "@/lib/voicePlayer";
 import { connectRealtime } from "@/lib/wsClient";
 import type {
+  BroadcastAlert,
   CheckIn,
   HealthCondition,
   Incident,
@@ -158,6 +159,12 @@ export default function UnifiedMemberAppPage() {
           if (chk?.zoneId === user.zoneId) {
             setLiveBroadcast(`CHECK-IN: ${chk.englishScript}`);
             speakBrief(chk.englishScript, "en", chk.audioUrl);
+          }
+        }
+        if (msg.event === "BROADCAST_ALERT") {
+          const brd = msg.payload as BroadcastAlert;
+          if (brd && (!brd.zoneId || brd.zoneId === user.zoneId)) {
+            setLiveBroadcast(`${brd.senderTier} ${brd.severity}: ${brd.message}`);
           }
         }
       },

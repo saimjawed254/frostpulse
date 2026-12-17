@@ -40,16 +40,19 @@ export function isInJurisdiction(
 
 ---
 
-## 2. Capability Matrix by Admin Tier
+## 2. Capability Matrix by Admin Tier (Strict Subsidiarity)
+
+Higher levels can zoom in and **view everything** happening at lower levels, **but cannot perform lower-level duties in their place** (they observe, issue city/ward advisories, and step in only when cross-ward backup is requested):
 
 | Capability | `HQ` Admin (`scopeId: null`) | `WARD` Coordinator (`scopeId: zoneId`) | `CAMP` Desk (`scopeId: shelterId`) |
 | :--- | :--- | :--- | :--- |
-| **View City Map & Live Activity** | Full color, all interactive | Full city visible; outside `zoneId` grayed & unclickable | Full city visible; outside `facilityId` / local radius grayed & unclickable |
-| **Assign / Override Volunteers** | Yes — any volunteer, any ward, anytime (even during `RINGING_500M`) | Yes — only incidents & volunteers inside their `zoneId` | No cross-ward dispatch (can view inbound assigned volunteer ETA) |
-| **Issue Camp Relief Orders** | Yes — assign any shelter/camp + `reliefItems` | Yes — shelters/camps inside their `zoneId` | Receives orders (`targetShelterId == scopeId`) |
-| **Confirm Camp Preparation / Handoff** | View-only status (`campStatus`) | View-only status (`campStatus`) | **Yes** — `PREPARING` $\rightarrow$ `HANDED_OVER` / `ARRIVED` |
-| **Request HQ Cross-Ward Backup** | Receives & resolves backup requests | **Yes** — when local ward has `0` responders | **Yes** — escalate local gate overload to Ward/HQ |
-| **Trigger Senior Check-Ins** | Any ward or all `CRITICAL` wards | Only their `zoneId` | No |
+| **View City Map & Live Activity** | Full city visible & zoomable | Outside `zoneId` grayed & unclickable | Outside `facilityId` grayed & unclickable |
+| **Assign Volunteers & Relief Drivers** | **Cross-ward backup only** (when `hqBackupRequested == true`); otherwise Read-Only oversight | **Yes** — assigns volunteers & drivers inside their `zoneId` | View-only inbound volunteer ETA |
+| **Issue Camp Relief Orders** | Only on `hqBackupRequested` backup dispatches | **Yes** — shelters/camps inside their `zoneId` | Receives orders (`targetShelterId == scopeId`) |
+| **Confirm Camp Preparation / Handoff** | View-only status (`campStatus`) | View-only status (`campStatus`) | **Yes (Exclusive)** — `PREPARING` $\rightarrow$ `HANDED_OVER` / `ARRIVED` |
+| **Issue Advisories / Warnings** | **Yes** — City-wide or Ward-targeted (`POST /broadcasts/alert`) | **Yes** — Ward-targeted warnings | No |
+| **Request HQ Cross-Ward Backup** | Receives & resolves backup requests | **Yes** — unlocks HQ cross-ward dispatch | **Yes** — escalates gate overload |
+| **Trigger Senior Check-Ins** | Any ward | Only their `zoneId` | No |
 | **Cold-Snap & SOS Simulator** | **Yes** (Trigger + Reset) | No | No |
 
 ---
