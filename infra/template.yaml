@@ -1,0 +1,48 @@
+AWSTemplateFormatVersion: '2010-09-09'
+Transform: AWS::Serverless-2016-10-31
+Description: FrostPulse Root SAM Template (Zero-VPC Serverless Stack)
+
+Globals:
+  Function:
+    Runtime: python3.12
+    Architectures:
+      - arm64
+    Timeout: 15
+    MemorySize: 256
+    Environment:
+      Variables:
+        ZONES_TABLE: FrostPulse_Zones
+        USERS_TABLE: FrostPulse_Users
+        SHELTERS_TABLE: FrostPulse_Shelters
+        INCIDENTS_TABLE: FrostPulse_Incidents
+        CONNECTIONS_TABLE: FrostPulse_Connections
+
+Resources:
+  HealthFunction:
+    Type: AWS::Serverless::Function
+    Properties:
+      InlineCode: |
+        import json, os, datetime
+        def handler(event, context):
+            return {
+                "statusCode": 200,
+                "headers": {"Content-Type": "application/json", "Access-Control-Allow-Origin": "*"},
+                "body": json.dumps({
+                    "status": "ok",
+                    "region": os.environ.get("AWS_REGION", "us-east-1"),
+                    "timestamp": datetime.datetime.now(datetime.timezone.utc).isoformat()
+                })
+            }
+      Handler: index.handler
+      Events:
+        HealthApi:
+          Type: HttpApi
+          Properties:
+            Path: /health
+            Method: GET
+
+# Varun & Yash: Add nested stacks under infra/stacks/ (core-data.yaml, weather-ai.yaml, sos-realtime.yaml)
+Outputs:
+  HttpApiUrl:
+    Description: Base URL for HTTP API v2
+    Value: !Sub "https://${ServerlessHttpApi}.execute-api.${AWS::Region}.amazonaws.com"

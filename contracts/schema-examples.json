@@ -1,0 +1,53 @@
+{
+  "auth_judge_login_request": {
+    "persona": "admin",
+    "adminTier": "HQ",
+    "scopeId": null
+  },
+  "auth_login_response": {
+    "tokens": {
+      "idToken": "eyJraWQiOiJkZW1vIiwiYWxnIjoiUlMyNTYifQ.demo",
+      "accessToken": "demo-access-token",
+      "refreshToken": "demo-refresh-token",
+      "expiresIn": 3600
+    },
+    "user": {
+      "userId": "judge_hq_01",
+      "email": "judge_hq_01@demo.frostpulse.in",
+      "name": "Nisha Coordinator (HQ)",
+      "role": "admin",
+      "adminTier": "HQ",
+      "scopeId": null,
+      "volunteerMode": false,
+      "available": false,
+      "onboardingComplete": true,
+      "isJudgeDemo": true,
+      "lang": "en",
+      "zoneId": "zone_jahangirpuri",
+      "lat": 28.7299,
+      "lon": 77.1636,
+      "conditions": [],
+      "skills": [],
+      "organization": "Delhi Winter Relief Cell",
+      "createdAt": "2026-12-17T16:30:00Z",
+      "updatedAt": "2026-12-17T16:30:00Z"
+    },
+    "nextRoute": "/admin"
+  },
+  "simulate_cold_snap_request": {
+    "zoneId": "zone_jahangirpuri",
+    "tempDropC": 11.4,
+    "newTempC": 6.4,
+    "visibilityM": 90,
+    "triggerSeniorCheckins": true
+  },
+  "assign_incident_request": {
+    "volunteerId": "usr_aarav",
+    "targetShelterId": "shl_01",
+    "reliefItems": ["2 Thermal Blankets", "BP Med Kit"]
+  },
+  "camp_status_request": {
+    "campStatus": "HANDED_OVER",
+    "note": "2 blankets + medical kit handed to Aarav Sharma"
+  }
+}

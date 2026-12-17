@@ -1,0 +1,33 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <title>FrostPulse Backend Test Harness (Varun & Yash)</title>
+  <style>
+    body { font-family: system-ui, sans-serif; background: #0b1120; color: #e2e8f0; max-width: 780px; margin: 2rem auto; padding: 0 1rem; }
+    input, select, button { padding: 0.5rem 0.75rem; margin: 0.25rem 0; border-radius: 6px; border: 1px solid #334155; background: #1e293b; color: #f8fafc; }
+    button { background: #2563eb; border: none; cursor: pointer; font-weight: 600; }
+    pre { background: #020617; padding: 1rem; border-radius: 8px; overflow: auto; border: 1px solid #1e293b; }
+  </style>
+</head>
+<body>
+  <h2>FrostPulse — Backend API Test Harness</h2>
+  <p>Use this standalone page to test Citizen/Volunteer/Admin endpoints without modifying <code>frontend/</code>.</p>
+  <label>API Base URL: <input id="apiUrl" style="width: 420px" placeholder="https://xxxx.execute-api.us-east-1.amazonaws.com" /></label>
+  <div>
+    <button onclick="callApi('/health')">GET /health</button>
+    <button onclick="callApi('/zones')">GET /zones</button>
+    <button onclick="callApi('/shelters')">GET /shelters</button>
+    <button onclick="callApi('/incidents?status=ACTIVE')">GET /incidents</button>
+  </div>
+  <pre id="out">Output will appear here...</pre>
+  <script>
+    async function callApi(path) {
+      const base = document.getElementById('apiUrl').value.replace(/\/$/, '');
+      if (!base) return alert('Paste API Base URL first');
+      const res = await fetch(base + path);
+      document.getElementById('out').textContent = JSON.stringify(await res.json(), null, 2);
+    }
+  </script>
+</body>
+</html>

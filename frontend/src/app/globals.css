@@ -1,0 +1,26 @@
+@import "tailwindcss";
+@import "leaflet/dist/leaflet.css";
+
+:root {
+  color-scheme: dark;
+}
+
+body {
+  background-color: #050914;
+  color: #e2e8f0;
+  font-family: Inter, system-ui, -apple-system, sans-serif;
+}
+
+.leaflet-container {
+  background: #070d1c;
+  font-family: inherit;
+}
+
+.fp-pulse {
+  animation: fpPulse 1.6s infinite ease-in-out;
+}
+
+@keyframes fpPulse {
+  0%, 100% { transform: scale(1); opacity: 0.95; }
+  50% { transform: scale(1.25); opacity: 0.5; }
+}
