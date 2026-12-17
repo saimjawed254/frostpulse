@@ -1,15 +1,41 @@
-// Plays S3 Polly MP3 when live, or uses browser SpeechSynthesis (hi-IN / en-IN) in mock mode.
+let activeAudio: HTMLAudioElement | null = null;
+let playbackVersion = 0;
 
 export function speakBrief(text: string, lang: "hi" | "en", audioUrl?: string | null) {
-  if (typeof window === "undefined") return;
+  stopSpeech();
+  playBrief(playbackVersion, text, lang, audioUrl);
+}
 
+export async function speakRemoteBrief(
+  load: () => Promise<{ text: string; language: "hi" | "en"; audioUrl: string | null }>,
+  fallback: string,
+  lang: "hi" | "en"
+) {
+  stopSpeech();
+  const requested = playbackVersion;
+  try {
+    const brief = await load();
+    playBrief(requested, brief.text, brief.language, brief.audioUrl);
+  } catch {
+    playBrief(requested, fallback, lang);
+  }
+}
+
+function playBrief(version: number, text: string, lang: "hi" | "en", audioUrl?: string | null) {
+  if (typeof window === "undefined" || version !== playbackVersion) return;
   if (audioUrl) {
     try {
       const audio = new Audio(audioUrl);
-      audio.play().catch(() => speakViaBrowser(text, lang));
+      activeAudio = audio;
+      audio.play().catch(() => {
+        if (version === playbackVersion && activeAudio === audio) {
+          activeAudio = null;
+          speakViaBrowser(text, lang);
+        }
+      });
       return;
     } catch {
-      // fall through to browser speech
+      activeAudio = null;
     }
   }
   speakViaBrowser(text, lang);
@@ -29,6 +55,9 @@ function speakViaBrowser(text: string, lang: "hi" | "en") {
 }
 
 export function stopSpeech() {
+  playbackVersion += 1;
+  activeAudio?.pause();
+  activeAudio = null;
   if (typeof window === "undefined" || !("speechSynthesis" in window)) return;
   try {
     window.speechSynthesis.cancel();

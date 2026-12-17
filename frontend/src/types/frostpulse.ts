@@ -133,6 +133,15 @@ export type IncidentStatus =
 export type CampStatus = "NONE" | "NOTIFIED" | "PREPARING" | "HANDED_OVER" | "ARRIVED";
 export type DispatchType = "MEDICAL_CLINIC" | "BLANKET_SHELTER_TRANSFER" | "PHARMACY_RUNNER";
 
+export interface CommunicationBrief {
+  text: string;
+  language: "en" | "hi";
+  topics: Array<"CHEST_TIGHTNESS" | "BREATHING_TROUBLE" | "ACCIDENT_OR_FALL" | "SHIVERING">;
+  source: "bedrock" | "template";
+  audioUrl: string | null;
+  expiresIn: number | null;
+}
+
 export interface ClinicalTriage {
   severityScore: number;
   confidence: number;

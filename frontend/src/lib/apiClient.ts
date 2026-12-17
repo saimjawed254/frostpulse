@@ -27,6 +27,7 @@ import type {
   BroadcastAlert,
   CampStatus,
   CheckIn,
+  CommunicationBrief,
   Incident,
   IncidentStatus,
   MapMemberPin,
@@ -51,6 +52,7 @@ export const LIVE_ENDPOINTS = {
   dispatch: !DEFAULT_MOCK && false,
   simulator: WEATHER_LIVE,
   checkins: WEATHER_LIVE,
+  voice: !DEFAULT_MOCK && process.env.NEXT_PUBLIC_ENABLE_AI_VOICE === "true",
   reports: !DEFAULT_MOCK && false,
 };
 
@@ -504,6 +506,20 @@ export const api = {
         });
       }
       return mockRespondCheckin(checkinId, payload);
+    },
+  },
+
+  voice: {
+    checkin(checkinId: string, lang: "en" | "hi" = "en"): Promise<CommunicationBrief> {
+      return sessionRequest(`/checkins/${encodeURIComponent(checkinId)}/voice`, {
+        method: "POST", body: JSON.stringify({ lang }),
+      });
+    },
+
+    incident(incidentId: string, lang: "en" | "hi" = "en"): Promise<CommunicationBrief> {
+      return sessionRequest(`/incidents/${encodeURIComponent(incidentId)}/brief`, {
+        method: "POST", body: JSON.stringify({ lang }),
+      });
     },
   },
 

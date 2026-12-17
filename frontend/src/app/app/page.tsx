@@ -24,7 +24,7 @@ import {
 import { api, DEMO_AUTH, LIVE_ENDPOINTS, loadStoredUser } from "@/lib/apiClient";
 import SignOutButton from "@/components/SignOutButton";
 import { makeMockJudgeUser } from "@/lib/mockData";
-import { speakBrief, startRingtone, stopSpeech } from "@/lib/voicePlayer";
+import { speakBrief, speakRemoteBrief, startRingtone, stopSpeech } from "@/lib/voicePlayer";
 import { connectRealtime } from "@/lib/wsClient";
 import type {
   BroadcastAlert,
@@ -106,6 +106,7 @@ export default function UnifiedMemberAppPage() {
   const [callAnswered, setCallAnswered] = useState(false);
   const stopRingRef = useRef<(() => void) | null>(null);
   const seenCallIdsRef = useRef<Set<string>>(new Set());
+  useEffect(() => () => stopSpeech(), []);
 
   const refreshData = useCallback(async () => {
     const [z, s, activeInc, allInc, chk, advisories] = await Promise.all([
@@ -394,7 +395,15 @@ export default function UnifiedMemberAppPage() {
     if (!incomingCall) return;
     setCallAnswered(true);
     stopRingRef.current?.();
-    speakBrief(incomingCall.triage.englishVoiceScript, "en", incomingCall.audioUrl);
+    if (LIVE_ENDPOINTS.voice && LIVE_ENDPOINTS.incidents && !incomingCall.audioUrl) {
+      void speakRemoteBrief(
+        () => api.voice.incident(incomingCall.incidentId),
+        "An emergency assistance request was received. Confirm details with the reporter.",
+        "en"
+      );
+    } else {
+      speakBrief(incomingCall.triage.englishVoiceScript, "en", incomingCall.audioUrl);
+    }
   }
 
   async function handleAcceptCall(inc: Incident) {
@@ -578,9 +587,17 @@ export default function UnifiedMemberAppPage() {
               PROACTIVE COLD-SNAP CHECK-IN
             </span>
             <button
-              onClick={() =>
-                speakBrief(pendingCheckin.englishScript, "en", pendingCheckin.audioUrl)
-              }
+              onClick={() => {
+                if (LIVE_ENDPOINTS.voice && LIVE_ENDPOINTS.checkins && !pendingCheckin.audioUrl) {
+                  void speakRemoteBrief(
+                    () => api.voice.checkin(pendingCheckin.checkinId),
+                    pendingCheckin.englishScript,
+                    "en"
+                  );
+                } else {
+                  speakBrief(pendingCheckin.englishScript, "en", pendingCheckin.audioUrl);
+                }
+              }}
               className="inline-flex items-center gap-1 rounded border border-amber-500/40 px-2 py-0.5 font-mono text-[10px] text-amber-200"
             >
               <Volume2 className="h-3 w-3" /> Listen

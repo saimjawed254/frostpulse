@@ -16,7 +16,7 @@ FrostPulse connects **residents**, **community responders**, **relief camps/clin
    * Detects sharp temperature plunges ($\Delta T_{6h} \le -10^\circ\text{C}$), sub-`7°C` thresholds, and dense fog (`<= 200m`), triggering automated English voice/app check-ins for registered high-risk seniors.
 2. **Unified Peer-Rescue & Tiered SOS Escalation (Reactive):**
    * Every mobile member operates on one unified interface—anyone can summon emergency help and anyone nearby can respond to a neighbor in trouble.
-   * An SOS tap triggers **Amazon Bedrock** structured clinical triage + **Amazon Polly** voice synthesis + **AWS Step Functions** radius escalation (`0–500m` forceful incoming call popup $\rightarrow$ `8s` demo / `30s` prod wait $\rightarrow$ wider `2km` community + NGO broadcast).
+   * The SOS workflow can request an **Amazon Bedrock** communication brief with **Amazon Polly** voice synthesis. **AWS Step Functions** owns radius escalation (`0–500m` incoming call popup $\rightarrow$ `8s` demo / `30s` prod wait $\rightarrow$ wider `2km` community + NGO broadcast). The brief organizes reported topics for people reviewing the incident. It does not produce clinical assessments or determine dispatch.
 3. **Hierarchical Command Center with Strict Subsidiarity (Oversight & Dispatch):**
    * Full-viewport 2D grayscale Delhi GIS map overlaid with a dampened thermal heatmap, contiguous real Delhi Municipal Ward boundaries, relief drivers, volunteers, registered members, shelters, and flashing incident reticles.
    * Enforces strict non-overlapping command duties across **`HQ` $\rightarrow$ `WARD` $\rightarrow$ `CAMP`**.
@@ -56,7 +56,7 @@ FrostPulse connects **residents**, **community responders**, **relief camps/clin
 * **AWS Lambda (`Python 3.12`, `arm64`, No VPC):** Never attach Lambdas to a custom VPC (avoids NAT Gateway charges); default Lambda networking reaches DynamoDB, S3, Bedrock, Polly, and Open-Meteo over HTTPS at zero VPC cost.
 * **Amazon DynamoDB (Provisioned Mode):** Total across all tables stays $\le 25$ RCU / $25$ WCU (`Always Free` cap).
 * **AWS Step Functions (Standard Workflow):** Uses `Wait` states (no polling loops) to stay inside the `4,000` monthly free state transitions.
-* **Amazon Polly + S3 Caching:** Synthesized `.mp3` voice briefs are cached in S3 by `sha256(script)` and served via presigned URLs.
+* **Amazon Polly + S3 Caching:** Synthesized MP3 briefs are cached in private S3 using a SHA-256 hash of the script and voice settings. Authorized clients receive five-minute presigned URLs.
 * **Amazon SNS / SES:** Used for verified email escalations and push fanout (no Indian `+91` SMS, avoiding TRAI DLT corporate registration blocks).
 
 ---
@@ -95,7 +95,7 @@ There is **no separate Citizen vs. Volunteer mode toggle**. Every member is part
 1. **Top Header & Broadcast Strip:**
    * **`Sync Location`:** Calls browser geolocation (`navigator.geolocation` with Delhi fallback) and updates `PATCH /users/me/duty` so live coordinates stay fresh.
    * **Weather Telemetry & Broadcast Strip:** Shows live Ward temperature, $\Delta T$, fog visibility, and incoming 1–2 line advisories (`BROADCAST_ALERT` / `ZONE_ALERT` / `CHECKIN_ALERT`).
-   * **`Settings` Modal (`⚙`):** Edit Name, Age, Phone, Health Conditions, **`Important Medical Instructions`** (injected automatically into SOS clinical triage), **`Trusted Emergency Contacts`** (add/remove), and a toggle to pause incoming peer alerts when unavailable.
+   * **`Settings` Modal (`⚙`):** Edit Name, Age, Phone, Health Conditions, **`Important Medical Instructions`**, **`Trusted Emergency Contacts`** (add/remove), and a toggle to pause incoming peer alerts when unavailable. The communication service sends only allowlisted report topics to Bedrock and reads a fixed-format brief through Polly.
 2. **Proactive Check-In Banner:**
    * Appears when a cold-snap check-in is pending for the user's ward; supports voice playback and 1-tap **`I'm Safe`** or **`Need Meds / Blanket`** (which dispatches an incident to the Command Center).
 3. **Emergency SOS:**
@@ -106,7 +106,7 @@ There is **no separate Citizen vs. Volunteer mode toggle**. Every member is part
    * **`Unhoused Person in Need`:** Pin-drop modal (headcount, blanket/medical needs, notes, optional photo upload via S3 presigned `PUT`) returning the nearest open shelter match.
    * **`Active Unattended Requests & Recent Calls Near You`:** Lists nearby requests so any member can tap `Respond` directly.
 5. **Forceful Top-Half Incoming Call Popup (Peer Rescue):**
-   * Fires automatically when someone within `500m` (or escalated `2km`) triggers SOS. Plays ringtone, shows severity & distance, and on **`Answer & Listen`** speaks the AI triage brief + shows the 3-step first-aid checklist before **`Accept & Help`** (`PATCH /incidents/{id}/assign`) or **`Decline`**.
+   * Fires automatically when someone within `500m` (or escalated `2km`) triggers SOS. The responder can choose **`Answer & Listen`** for the communication brief before **`Accept & Help`** (`PATCH /incidents/{id}/assign`) or **`Decline`**. Incident guidance and dispatch decisions remain separate from the brief.
    * Accepted responses open the **Active Response Card** (`Map`, `On the Way`, `Resolved` + Camp Order pickup details).
 
 ### 4.4 Admin Command Center (`/admin` — Full-Viewport Map + Zoomable Cards)
@@ -199,7 +199,18 @@ The Weather Shield implementation publishes in-app alerts through `GET /broadcas
 | `GET /broadcasts` | JWT | — | `{ broadcasts: BroadcastAlert[] }` |
 | `POST /broadcasts/alert` | JWT (`HQ`/`WARD`) | `{ senderTier, zoneId: string\|null, message, severity }` | `{ alert: BroadcastAlert }` |
 
-### 6.5 WebSocket Events (`WSS /prod?userId=...&role=...`)
+### 6.5 Communication briefs and voice
+
+Both endpoints return `{ text, language, topics, source, audioUrl, expiresIn }`. The optional `lang` request field accepts `en` (default) or `hi`. The UI uses English.
+
+| Method & Path | Auth |
+| :--- | :--- |
+| `POST /incidents/{id}/brief` | Cognito JWT. Incident reporter, assigned volunteer, HQ, in-scope WARD, or the assigned CAMP. |
+| `POST /checkins/{id}/voice` | Cognito JWT. Owner of the pending, unexpired check-in. |
+
+The [AI Triage & Voice guide](./backend/lambdas/ai_triage_voice/README.md) covers the direct Lambda invocation for SOS workflows, fallback behavior, and how to verify the AWS integrations.
+
+### 6.6 WebSocket Events (`WSS /prod?userId=...&role=...`)
 
 Every server push uses the envelope `{ "event": "<WsEventType>", "payload": <object>, "timestamp": "<ISO8601>" }`:
 * `ZONE_ALERT` (`Zone`) — triggered by Open-Meteo poller or Cold-Snap Simulator.
@@ -220,7 +231,7 @@ Every server push uses the envelope `{ "event": "<WsEventType>", "payload": <obj
         |
         v
   <0-500m available count > 0?>
-    |-- YES --> [2. Push VOICE_CALL_INCOMING (Polly MP3 + Bedrock Triage)]
+    |-- YES --> [2. Push VOICE_CALL_INCOMING (Polly MP3 + Bedrock brief)]
     |                  |
     |                  v
     |           [3. Wait (demoFastMode ? 8s : 30s)]

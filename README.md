@@ -26,3 +26,7 @@ See the [Weather Shield setup and test guide](./backend/lambdas/weather_shield/R
 
 ## Architecture & API Specification
 See [ARCHITECTURE.md](./ARCHITECTURE.md) for the complete system architecture, user/admin flows, DynamoDB schema, AWS Step Functions workflow, and full REST + WebSocket API contract.
+
+## AI Triage & Voice
+
+See the [communication brief setup and test guide](./backend/lambdas/ai_triage_voice/README.md) for Bedrock, Polly, private S3 audio, and future SOS integration.
