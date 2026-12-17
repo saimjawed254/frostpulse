@@ -1,0 +1,62 @@
+[
+  {
+    "shelterId": "shl_01",
+    "zoneId": "zone_jahangirpuri",
+    "name": "DUSIB Rain Basera #14 (Jahangirpuri)",
+    "type": "SHELTER",
+    "managedByOrg": "DUSIB Delhi",
+    "lat": 28.7321,
+    "lon": 77.1665,
+    "address": "Block C, GT Karnal Rd, Jahangirpuri",
+    "bedsTotal": 40,
+    "bedsOpen": 14,
+    "blanketsOpen": 28,
+    "isOpen": true,
+    "hasMedicalAid": false
+  },
+  {
+    "shelterId": "shl_clinic_02",
+    "zoneId": "zone_jahangirpuri",
+    "name": "Babu Jagjivan Ram 24x7 Clinic",
+    "type": "CLINIC",
+    "managedByOrg": "Delhi Health Dept",
+    "lat": 28.7351,
+    "lon": 77.1604,
+    "address": "E-Block Main Rd, Jahangirpuri",
+    "bedsTotal": 18,
+    "bedsOpen": 6,
+    "blanketsOpen": 12,
+    "isOpen": true,
+    "hasMedicalAid": true
+  },
+  {
+    "shelterId": "shl_03",
+    "zoneId": "zone_kashmere_gate",
+    "name": "ISBT Kashmere Gate Night Shelter #02",
+    "type": "SHELTER",
+    "managedByOrg": "DUSIB Delhi",
+    "lat": 28.6686,
+    "lon": 77.2299,
+    "address": "Ring Road Exit, Kashmere Gate",
+    "bedsTotal": 80,
+    "bedsOpen": 22,
+    "blanketsOpen": 45,
+    "isOpen": true,
+    "hasMedicalAid": true
+  },
+  {
+    "shelterId": "shl_04",
+    "zoneId": "zone_kashmere_gate",
+    "name": "Yamuna Pushta Winter Relief Camp",
+    "type": "RELIEF_CAMP",
+    "managedByOrg": "Red Cross India",
+    "lat": 28.6642,
+    "lon": 77.2348,
+    "address": "Yamuna Bazar Flyover",
+    "bedsTotal": 60,
+    "bedsOpen": 19,
+    "blanketsOpen": 60,
+    "isOpen": true,
+    "hasMedicalAid": false
+  }
+]

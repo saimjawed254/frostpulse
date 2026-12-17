@@ -461,6 +461,271 @@ Resources:
             Auth:
               Authorizer: CognitoJwt
 
+  SheltersTable:
+    Type: AWS::DynamoDB::Table
+    DeletionPolicy: Retain
+    UpdateReplacePolicy: Retain
+    Properties:
+      TableName: FrostPulse_Shelters
+      BillingMode: PROVISIONED
+      ProvisionedThroughput:
+        ReadCapacityUnits: 2
+        WriteCapacityUnits: 1
+      AttributeDefinitions:
+        - AttributeName: shelterId
+          AttributeType: S
+      KeySchema:
+        - AttributeName: shelterId
+          KeyType: HASH
+
+  UnhousedPhotosBucket:
+    Type: AWS::S3::Bucket
+    DeletionPolicy: Retain
+    UpdateReplacePolicy: Retain
+    Properties:
+      PublicAccessBlockConfiguration:
+        BlockPublicAcls: true
+        BlockPublicPolicy: true
+        IgnorePublicAcls: true
+        RestrictPublicBuckets: true
+      OwnershipControls:
+        Rules:
+          - ObjectOwnership: BucketOwnerEnforced
+      BucketEncryption:
+        ServerSideEncryptionConfiguration:
+          - ServerSideEncryptionByDefault:
+              SSEAlgorithm: AES256
+      CorsConfiguration:
+        CorsRules:
+          - AllowedOrigins:
+              - !Ref FrontendOrigin
+            AllowedMethods: [PUT]
+            AllowedHeaders: [Content-Type]
+            MaxAge: 300
+      LifecycleConfiguration:
+        Rules:
+          - Id: ExpireUnhousedPhotos
+            Status: Enabled
+            Prefix: unhoused/
+            ExpirationInDays: 7
+
+  UnhousedPhotosBucketPolicy:
+    Type: AWS::S3::BucketPolicy
+    Properties:
+      Bucket: !Ref UnhousedPhotosBucket
+      PolicyDocument:
+        Version: '2012-10-17'
+        Statement:
+          - Effect: Deny
+            Principal: '*'
+            Action: s3:*
+            Resource: [!GetAtt UnhousedPhotosBucket.Arn, !Sub "${UnhousedPhotosBucket.Arn}/*"]
+            Condition:
+              Bool:
+                aws:SecureTransport: false
+
+  SosEscalationTaskFunction:
+    Type: AWS::Serverless::Function
+    Properties:
+      CodeUri: ../backend/
+      Handler: lambdas.sos_dispatch.escalation.task_handler
+      Timeout: 20
+      Environment:
+        Variables:
+          USER_POOL_CLIENT_ID: !Ref AuthUserPoolClient
+          AI_TRIAGE_VOICE_FUNCTION_ARN: !GetAtt AiTriageVoiceFunction.Arn
+      Policies:
+        - Statement:
+            - Effect: Allow
+              Action: [dynamodb:GetItem, dynamodb:UpdateItem]
+              Resource: !GetAtt IncidentsTable.Arn
+            - Effect: Allow
+              Action: dynamodb:GetItem
+              Resource: !GetAtt ZonesTable.Arn
+            - Effect: Allow
+              Action: dynamodb:Query
+              Resource: !Sub "${UsersTable.Arn}/index/role-index"
+            - Effect: Allow
+              Action: lambda:InvokeFunction
+              Resource: !GetAtt AiTriageVoiceFunction.Arn
+
+  SosEscalationStateMachine:
+    Type: AWS::Serverless::StateMachine
+    Properties:
+      Name: !Sub "${AWS::StackName}-sos-escalation"
+      Type: STANDARD
+      Definition:
+        StartAt: MatchResponders
+        States:
+          MatchResponders:
+            Type: Task
+            Resource: !GetAtt SosEscalationTaskFunction.Arn
+            Parameters:
+              action: match_responders
+              incidentId.$: $.incidentId
+              demoFastMode.$: $.demoFastMode
+            Next: HasNearbyResponders
+          HasNearbyResponders:
+            Type: Choice
+            Choices:
+              - Variable: $.count500m
+                NumericGreaterThan: 0
+                Next: WaitForResponder
+            Default: Escalate2KmBroadcast
+          WaitForResponder:
+            Type: Wait
+            SecondsPath: $.waitSeconds
+            Next: CheckIncidentStatus
+          CheckIncidentStatus:
+            Type: Task
+            Resource: !GetAtt SosEscalationTaskFunction.Arn
+            Parameters:
+              action: check_status
+              incidentId.$: $.incidentId
+              responders2km.$: $.responders2km
+            Next: IsIncidentAssigned
+          IsIncidentAssigned:
+            Type: Choice
+            Choices:
+              - Variable: $.isAssigned
+                BooleanEquals: true
+                Next: AssignedDone
+            Default: Escalate2KmBroadcast
+          Escalate2KmBroadcast:
+            Type: Task
+            Resource: !GetAtt SosEscalationTaskFunction.Arn
+            Parameters:
+              action: escalate_2km
+              incidentId.$: $.incidentId
+              count500m.$: $.count500m
+              responders2km.$: $.responders2km
+            End: true
+          AssignedDone:
+            Type: Succeed
+      Policies:
+        - Statement:
+            - Effect: Allow
+              Action: lambda:InvokeFunction
+              Resource: !GetAtt SosEscalationTaskFunction.Arn
+
+  SosDispatchFunction:
+    Type: AWS::Serverless::Function
+    Properties:
+      CodeUri: ../backend/
+      Handler: lambdas.sos_dispatch.handler.handler
+      Timeout: 20
+      Environment:
+        Variables:
+          USER_POOL_CLIENT_ID: !Ref AuthUserPoolClient
+          SOS_ESCALATION_SM_ARN: !Ref SosEscalationStateMachine
+          AI_TRIAGE_VOICE_FUNCTION_ARN: !GetAtt AiTriageVoiceFunction.Arn
+          UNHOUSED_PHOTOS_BUCKET: !Ref UnhousedPhotosBucket
+      Policies:
+        - Statement:
+            - Effect: Allow
+              Action: [dynamodb:GetItem, dynamodb:UpdateItem]
+              Resource: !GetAtt UsersTable.Arn
+            - Effect: Allow
+              Action: dynamodb:Query
+              Resource: !Sub "${UsersTable.Arn}/index/role-index"
+            - Effect: Allow
+              Action: dynamodb:GetItem
+              Resource: !GetAtt ZonesTable.Arn
+            - Effect: Allow
+              Action: [dynamodb:GetItem, dynamodb:PutItem, dynamodb:Scan]
+              Resource: !GetAtt SheltersTable.Arn
+            - Effect: Allow
+              Action: [dynamodb:GetItem, dynamodb:PutItem, dynamodb:UpdateItem, dynamodb:Scan]
+              Resource: !GetAtt IncidentsTable.Arn
+            - Effect: Allow
+              Action: dynamodb:Query
+              Resource: !Sub "${IncidentsTable.Arn}/index/status-index"
+            - Effect: Allow
+              Action: states:StartExecution
+              Resource: !Ref SosEscalationStateMachine
+            - Effect: Allow
+              Action: lambda:InvokeFunction
+              Resource: !GetAtt AiTriageVoiceFunction.Arn
+            - Effect: Allow
+              Action: s3:PutObject
+              Resource: !Sub "${UnhousedPhotosBucket.Arn}/unhoused/*.jpg"
+      Events:
+        GetShelters:
+          Type: HttpApi
+          Properties:
+            Path: /shelters
+            Method: GET
+        GetVolunteers:
+          Type: HttpApi
+          Properties:
+            Path: /volunteers
+            Method: GET
+            Auth:
+              Authorizer: CognitoJwt
+        GetMembers:
+          Type: HttpApi
+          Properties:
+            Path: /members
+            Method: GET
+            Auth:
+              Authorizer: CognitoJwt
+        CreateSos:
+          Type: HttpApi
+          Properties:
+            Path: /sos
+            Method: POST
+            Auth:
+              Authorizer: CognitoJwt
+        ListIncidents:
+          Type: HttpApi
+          Properties:
+            Path: /incidents
+            Method: GET
+            Auth:
+              Authorizer: CognitoJwt
+        NearestForIncident:
+          Type: HttpApi
+          Properties:
+            Path: /incidents/{id}/nearest
+            Method: GET
+            Auth:
+              Authorizer: CognitoJwt
+        AssignIncident:
+          Type: HttpApi
+          Properties:
+            Path: /incidents/{id}/assign
+            Method: PATCH
+            Auth:
+              Authorizer: CognitoJwt
+        UpdateIncidentStatus:
+          Type: HttpApi
+          Properties:
+            Path: /incidents/{id}/status
+            Method: PATCH
+            Auth:
+              Authorizer: CognitoJwt
+        UpdateCampStatus:
+          Type: HttpApi
+          Properties:
+            Path: /incidents/{id}/camp-status
+            Method: PATCH
+            Auth:
+              Authorizer: CognitoJwt
+        RequestBackup:
+          Type: HttpApi
+          Properties:
+            Path: /incidents/{id}/request-backup
+            Method: POST
+            Auth:
+              Authorizer: CognitoJwt
+        ReportUnhoused:
+          Type: HttpApi
+          Properties:
+            Path: /reports/unhoused
+            Method: POST
+            Auth:
+              Authorizer: CognitoJwt
+
   HealthFunction:
     Type: AWS::Serverless::Function
     Properties:
@@ -484,11 +749,13 @@ Resources:
             Path: /health
             Method: GET
 
-# Varun & Yash: Add nested stacks under infra/stacks/ (core-data.yaml, weather-ai.yaml, sos-realtime.yaml)
 Outputs:
   AiTriageVoiceFunctionArn:
     Description: Function ARN for IAM-authorized workflow integration
     Value: !GetAtt AiTriageVoiceFunction.Arn
+  SosEscalationStateMachineArn:
+    Description: State Machine ARN for SOS radius escalation workflow
+    Value: !Ref SosEscalationStateMachine
   HttpApiUrl:
     Description: Base URL for HTTP API v2
     Value: !Sub "https://${ServerlessHttpApi}.execute-api.${AWS::Region}.amazonaws.com"

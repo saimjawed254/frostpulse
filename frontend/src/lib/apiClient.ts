@@ -41,19 +41,21 @@ import type {
 const API_BASE = (process.env.NEXT_PUBLIC_API_URL || "").replace(/\/$/, "");
 const DEFAULT_MOCK = process.env.NEXT_PUBLIC_USE_MOCK !== "false" || !API_BASE;
 const WEATHER_LIVE = !DEFAULT_MOCK && process.env.NEXT_PUBLIC_ENABLE_WEATHER === "true";
+const SOS_LIVE = !DEFAULT_MOCK && process.env.NEXT_PUBLIC_ENABLE_SOS_DISPATCH === "true";
 
 // Flip individual slices to `true` as Varun and Yash ship each live AWS Lambda
 export const LIVE_ENDPOINTS = {
   auth: !DEFAULT_MOCK,
   zones: WEATHER_LIVE,
-  shelters: !DEFAULT_MOCK && false,
-  volunteers: !DEFAULT_MOCK && false,
-  incidents: !DEFAULT_MOCK && false,
-  dispatch: !DEFAULT_MOCK && false,
+  shelters: SOS_LIVE,
+  volunteers: SOS_LIVE,
+  members: SOS_LIVE,
+  incidents: SOS_LIVE,
+  dispatch: SOS_LIVE,
   simulator: WEATHER_LIVE,
   checkins: WEATHER_LIVE,
   voice: !DEFAULT_MOCK && process.env.NEXT_PUBLIC_ENABLE_AI_VOICE === "true",
-  reports: !DEFAULT_MOCK && false,
+  reports: SOS_LIVE,
 };
 
 export const DEMO_AUTH = DEFAULT_MOCK && process.env.NEXT_PUBLIC_ENABLE_JUDGE_DEMO !== "false";
@@ -341,8 +343,8 @@ export const api = {
   shelters: {
     async list(lat?: number, lon?: number): Promise<Shelter[]> {
       if (LIVE_ENDPOINTS.shelters) {
-        const qs = lat != null && lon != null ? `?lat=${lat}&lon=${lon}` : "";
-        const res = await request<{ shelters: Shelter[] }>(`/shelters${qs}`);
+        const qs = lat != null && lon != null ? `?lat=${encodeURIComponent(lat)}&lon=${encodeURIComponent(lon)}` : "";
+        const res = await request<{ shelters: Shelter[] }>(`/shelters${qs}`, undefined, false);
         return res.shelters;
       }
       return readDb()
@@ -357,7 +359,7 @@ export const api = {
   volunteers: {
     async list(): Promise<MapVolunteer[]> {
       if (LIVE_ENDPOINTS.volunteers) {
-        const res = await request<{ volunteers: MapVolunteer[] }>("/volunteers");
+        const res = await sessionRequest<{ volunteers: MapVolunteer[] }>("/volunteers");
         return res.volunteers;
       }
       return readDb().volunteers;
@@ -366,6 +368,10 @@ export const api = {
 
   members: {
     async list(): Promise<MapMemberPin[]> {
+      if (LIVE_ENDPOINTS.members) {
+        const res = await sessionRequest<{ members: MapMemberPin[] }>("/members");
+        return res.members;
+      }
       return readDb().members;
     },
   },
@@ -373,7 +379,7 @@ export const api = {
   incidents: {
     async list(status: "ACTIVE" | "ALL" = "ACTIVE"): Promise<Incident[]> {
       if (LIVE_ENDPOINTS.incidents) {
-        const res = await request<{ incidents: Incident[] }>(`/incidents?status=${status}`);
+        const res = await sessionRequest<{ incidents: Incident[] }>(`/incidents?status=${status}`);
         return res.incidents;
       }
       const list = readDb().incidents;
@@ -382,7 +388,7 @@ export const api = {
 
     async nearest(incidentId: string): Promise<{ volunteers: NearestVolunteer[]; shelters: Shelter[] }> {
       if (LIVE_ENDPOINTS.dispatch) {
-        return request(`/incidents/${incidentId}/nearest`);
+        return sessionRequest(`/incidents/${encodeURIComponent(incidentId)}/nearest`);
       }
       return getNearestForIncident(incidentId);
     },
@@ -397,7 +403,7 @@ export const api = {
       demoFastMode?: boolean;
     }): Promise<{ deduplicated: boolean; incident: Incident }> {
       if (LIVE_ENDPOINTS.incidents) {
-        return request("/sos", { method: "POST", body: JSON.stringify(payload) });
+        return sessionRequest("/sos", { method: "POST", body: JSON.stringify(payload) });
       }
       const user = loadStoredUser();
       return mockCreateSos({
@@ -411,7 +417,7 @@ export const api = {
       payload: { volunteerId: string; targetShelterId?: string | null; reliefItems?: string[] }
     ): Promise<Incident> {
       if (LIVE_ENDPOINTS.dispatch) {
-        const res = await request<{ incident: Incident }>(`/incidents/${incidentId}/assign`, {
+        const res = await sessionRequest<{ incident: Incident }>(`/incidents/${encodeURIComponent(incidentId)}/assign`, {
           method: "PATCH",
           body: JSON.stringify(payload),
         });
@@ -425,7 +431,7 @@ export const api = {
       payload: { status: IncidentStatus; actorId: string; note?: string }
     ): Promise<Incident> {
       if (LIVE_ENDPOINTS.dispatch) {
-        const res = await request<{ incident: Incident }>(`/incidents/${incidentId}/status`, {
+        const res = await sessionRequest<{ incident: Incident }>(`/incidents/${encodeURIComponent(incidentId)}/status`, {
           method: "PATCH",
           body: JSON.stringify(payload),
         });
@@ -439,7 +445,7 @@ export const api = {
       payload: { campStatus: CampStatus; note?: string }
     ): Promise<Incident> {
       if (LIVE_ENDPOINTS.dispatch) {
-        const res = await request<{ incident: Incident }>(`/incidents/${incidentId}/camp-status`, {
+        const res = await sessionRequest<{ incident: Incident }>(`/incidents/${encodeURIComponent(incidentId)}/camp-status`, {
           method: "PATCH",
           body: JSON.stringify(payload),
         });
@@ -450,7 +456,7 @@ export const api = {
 
     async requestBackup(incidentId: string, reason: string): Promise<Incident> {
       if (LIVE_ENDPOINTS.dispatch) {
-        const res = await request<{ incident: Incident }>(`/incidents/${incidentId}/request-backup`, {
+        const res = await sessionRequest<{ incident: Incident }>(`/incidents/${encodeURIComponent(incidentId)}/request-backup`, {
           method: "POST",
           body: JSON.stringify({ reason }),
         });
@@ -535,10 +541,35 @@ export const api = {
       photoPreviewUrl?: string | null;
     }) {
       if (LIVE_ENDPOINTS.reports) {
-        return request<{ incident: Incident; nearestShelter: Shelter; photoUploadUrl?: string }>(
+        const res = await sessionRequest<{ incident: Incident; nearestShelter: Shelter; photoUploadUrl?: string }>(
           "/reports/unhoused",
-          { method: "POST", body: JSON.stringify(payload) }
+          {
+            method: "POST",
+            body: JSON.stringify({
+              reporterName: payload.reporterName,
+              lat: payload.lat,
+              lon: payload.lon,
+              peopleCount: payload.peopleCount,
+              needsBlanket: payload.needsBlanket,
+              needsMedical: payload.needsMedical,
+              notes: payload.notes,
+              hasPhoto: Boolean(payload.photoPreviewUrl),
+            }),
+          }
         );
+        if (res.photoUploadUrl && payload.photoPreviewUrl) {
+          try {
+            const blob = await (await fetch(payload.photoPreviewUrl)).blob();
+            await fetch(res.photoUploadUrl, {
+              method: "PUT",
+              headers: { "Content-Type": "image/jpeg" },
+              body: blob,
+            });
+          } catch {
+            // Keep incident persisted even if optional photo upload fails
+          }
+        }
+        return res;
       }
       return mockReportUnhoused(payload);
     },
