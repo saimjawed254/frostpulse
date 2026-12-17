@@ -10,6 +10,9 @@ export function connectRealtime(
 ): () => void {
   let ws: WebSocket | null = null;
   let closed = false;
+  let reconnectTimer: ReturnType<typeof setTimeout> | null = null;
+  let heartbeatTimer: ReturnType<typeof setInterval> | null = null;
+  let retryDelayMs = 3000;
 
   // Always subscribe to cross-tab BroadcastChannel mock bus so multi-tab demos sync instantaneously
   const unsubMock = subscribeMockBus(onEvent);
@@ -20,30 +23,58 @@ export function connectRealtime(
     }
   }, 3500);
 
-  if (WS_URL.startsWith("wss://") || WS_URL.startsWith("ws://")) {
+  const openSocket = () => {
+    if (closed || !(WS_URL.startsWith("wss://") || WS_URL.startsWith("ws://"))) return;
     try {
       const url = `${WS_URL}?userId=${encodeURIComponent(params.userId)}&role=${encodeURIComponent(params.role)}`;
-      ws = new WebSocket(url);
-      ws.onmessage = (ev) => {
+      const socket = new WebSocket(url);
+      ws = socket;
+
+      socket.onopen = () => {
+        retryDelayMs = 3000;
+        if (heartbeatTimer) clearInterval(heartbeatTimer);
+        heartbeatTimer = setInterval(() => {
+          if (socket.readyState === WebSocket.OPEN) {
+            socket.send(JSON.stringify({ action: "ping" }));
+          }
+        }, 5 * 60 * 1000);
+      };
+
+      socket.onmessage = (ev) => {
         try {
-          onEvent(JSON.parse(ev.data) as WsEnvelope);
+          const parsed = JSON.parse(ev.data) as { event?: string; payload?: unknown; timestamp?: string };
+          if (parsed.event && parsed.event !== "PONG") {
+            onEvent(parsed as WsEnvelope);
+          }
         } catch {
           // ignore malformed frames
         }
       };
-      ws.onclose = () => {
+
+      socket.onclose = () => {
+        if (heartbeatTimer) {
+          clearInterval(heartbeatTimer);
+          heartbeatTimer = null;
+        }
+        if (ws === socket) ws = null;
         if (!closed) {
-          // 3.5s polling fallback stays active
+          const wait = retryDelayMs;
+          retryDelayMs = Math.min(30000, retryDelayMs * 2);
+          reconnectTimer = setTimeout(openSocket, wait);
         }
       };
     } catch {
-      // silent fallback
+      // silent fallback to 3.5s polling
     }
-  }
+  };
+
+  openSocket();
 
   return () => {
     closed = true;
     clearInterval(pollId);
+    if (heartbeatTimer) clearInterval(heartbeatTimer);
+    if (reconnectTimer) clearTimeout(reconnectTimer);
     unsubMock();
     ws?.close();
   };

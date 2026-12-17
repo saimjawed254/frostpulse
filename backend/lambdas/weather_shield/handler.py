@@ -10,6 +10,7 @@ from boto3.dynamodb.conditions import Attr
 from botocore.exceptions import ClientError
 
 from lambdas.auth.handler import ApiError, invalid, parse_body, session_profile, string
+from shared.realtime import emit_realtime_event
 from shared.responses import json_response
 
 from .forecast import stamp
@@ -157,9 +158,12 @@ def simulate(profile, data, now):
         ExpressionAttributeValues={":overlay": overlay}, ReturnValues="ALL_NEW",
     )["Attributes"]
     _weather_cache = None
-    issued = issue_checkins({zone_id: zone_view(row)}, now, simulated=True) if trigger else []
+    view = zone_view(row)
+    issued = issue_checkins({zone_id: view}, now, simulated=True) if trigger else []
     pending = sum(1 for _ in checkins(now, Attr("checkinStatus").eq("PENDING") & Attr("zoneId").eq(zone_id)))
-    return {"zone": zone_view(row, pending), "triggeredCheckins": issued}
+    final_view = zone_view(row, pending)
+    emit_realtime_event("ZONE_ALERT", final_view, zone_id=zone_id, now=now)
+    return {"zone": final_view, "triggeredCheckins": issued}
 
 
 def reset(profile, now):

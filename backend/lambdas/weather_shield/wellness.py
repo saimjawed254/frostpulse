@@ -6,6 +6,7 @@ from boto3.dynamodb.conditions import Attr, Key
 from botocore.exceptions import ClientError
 
 from lambdas.auth.handler import ApiError
+from shared.realtime import emit_realtime_event
 
 from .forecast import stamp
 from .store import attributes, conditional_put, items, table, transact
@@ -68,7 +69,9 @@ def issue_checkins(zones, now, *, simulated=False):
             "weatherExpiresAt": int((now + timedelta(days=2)).timestamp()),
         }
         if conditional_put(destination, "incidentId", row):
-            issued.append(public_record(row))
+            record = public_record(row)
+            issued.append(record)
+            emit_realtime_event("CHECKIN_ALERT", record, target_user_ids=[member["userId"]], zone_id=zone["zoneId"], now=now)
     return issued
 
 
@@ -79,8 +82,10 @@ def advisory(now, tier, zone_id, message, severity, *, alert_id=None):
         "senderTier": tier, "zoneId": zone_id, "message": message, "severity": severity,
         "createdAt": stamp(now), "weatherExpiresAt": int((now + timedelta(days=2)).timestamp()),
     }
-    conditional_put(table("INCIDENTS_TABLE"), "incidentId", row)
-    return public_record(row)
+    record = public_record(row)
+    if conditional_put(table("INCIDENTS_TABLE"), "incidentId", row):
+        emit_realtime_event("BROADCAST_ALERT", record, zone_id=zone_id, now=now)
+    return record
 
 
 def risk_advisory(zone, now):
@@ -144,8 +149,10 @@ def respond(owner, checkin_id, status, need, zone_catalog, now):
     values = {":status": status, ":pending": "PENDING", ":owner": owner["userId"]}
     update = "SET #status = :status"
     operations = []
+    created_incident = None
     if status == "NEED_RUNNER":
         incident = runner_incident(row, owner, zone_catalog[row["zoneId"]], need, now)
+        created_incident = incident
         result["createdIncidentId"] = values[":incident"] = incident["incidentId"]
         update += ", createdIncidentId = :incident"
         operations.append({"Put": {
@@ -167,4 +174,6 @@ def respond(owner, checkin_id, status, need, zone_catalog, now):
         if latest["checkinStatus"] == "PENDING":
             raise
         return existing(latest)
+    if created_incident is not None:
+        emit_realtime_event("SOS_CREATED", created_incident, zone_id=row["zoneId"], now=now)
     return result

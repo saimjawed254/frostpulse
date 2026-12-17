@@ -27,6 +27,16 @@ Parameters:
     AllowedValues: [amazon.nova-micro-v1:0, amazon.nova-lite-v1:0]
     Description: In-region Bedrock Nova model for communication briefs
 
+  AlertSesSender:
+    Type: String
+    Default: ''
+    Description: Optional verified SES sender email for 2km escalation notifications
+
+  AlertEscalationEmails:
+    Type: String
+    Default: ''
+    Description: Optional comma-separated HQ/NGO recipient emails for 2km escalations
+
 Globals:
   Function:
     Runtime: python3.12
@@ -274,6 +284,7 @@ Resources:
           ZONES_TABLE: !Ref ZonesTable
           INCIDENTS_TABLE: !Ref IncidentsTable
           USERS_TABLE: !Ref UsersTable
+          WEBSOCKET_ALERTS_FUNCTION_ARN: !GetAtt WebsocketAlertsFunction.Arn
       Policies:
         - Statement:
             - Effect: Allow
@@ -285,6 +296,9 @@ Resources:
             - Effect: Allow
               Action: dynamodb:Query
               Resource: !Sub "${UsersTable.Arn}/index/role-index"
+            - Effect: Allow
+              Action: lambda:InvokeFunction
+              Resource: !GetAtt WebsocketAlertsFunction.Arn
       Events:
         PollEvery15Minutes:
           Type: Schedule
@@ -303,6 +317,7 @@ Resources:
           ZONES_TABLE: !Ref ZonesTable
           INCIDENTS_TABLE: !Ref IncidentsTable
           USERS_TABLE: !Ref UsersTable
+          WEBSOCKET_ALERTS_FUNCTION_ARN: !GetAtt WebsocketAlertsFunction.Arn
       Policies:
         - Statement:
             - Effect: Allow
@@ -317,6 +332,9 @@ Resources:
             - Effect: Allow
               Action: [dynamodb:GetItem, dynamodb:Scan, dynamodb:PutItem, dynamodb:UpdateItem]
               Resource: !GetAtt IncidentsTable.Arn
+            - Effect: Allow
+              Action: lambda:InvokeFunction
+              Resource: !GetAtt WebsocketAlertsFunction.Arn
       Events:
         Zones:
           Type: HttpApi
@@ -534,6 +552,7 @@ Resources:
         Variables:
           USER_POOL_CLIENT_ID: !Ref AuthUserPoolClient
           AI_TRIAGE_VOICE_FUNCTION_ARN: !GetAtt AiTriageVoiceFunction.Arn
+          WEBSOCKET_ALERTS_FUNCTION_ARN: !GetAtt WebsocketAlertsFunction.Arn
       Policies:
         - Statement:
             - Effect: Allow
@@ -547,7 +566,7 @@ Resources:
               Resource: !Sub "${UsersTable.Arn}/index/role-index"
             - Effect: Allow
               Action: lambda:InvokeFunction
-              Resource: !GetAtt AiTriageVoiceFunction.Arn
+              Resource: [!GetAtt AiTriageVoiceFunction.Arn, !GetAtt WebsocketAlertsFunction.Arn]
 
   SosEscalationStateMachine:
     Type: AWS::Serverless::StateMachine
@@ -620,6 +639,7 @@ Resources:
           SOS_ESCALATION_SM_ARN: !Ref SosEscalationStateMachine
           AI_TRIAGE_VOICE_FUNCTION_ARN: !GetAtt AiTriageVoiceFunction.Arn
           UNHOUSED_PHOTOS_BUCKET: !Ref UnhousedPhotosBucket
+          WEBSOCKET_ALERTS_FUNCTION_ARN: !GetAtt WebsocketAlertsFunction.Arn
       Policies:
         - Statement:
             - Effect: Allow
@@ -645,7 +665,7 @@ Resources:
               Resource: !Ref SosEscalationStateMachine
             - Effect: Allow
               Action: lambda:InvokeFunction
-              Resource: !GetAtt AiTriageVoiceFunction.Arn
+              Resource: [!GetAtt AiTriageVoiceFunction.Arn, !GetAtt WebsocketAlertsFunction.Arn]
             - Effect: Allow
               Action: s3:PutObject
               Resource: !Sub "${UnhousedPhotosBucket.Arn}/unhoused/*.jpg"
@@ -726,6 +746,136 @@ Resources:
             Auth:
               Authorizer: CognitoJwt
 
+  ConnectionsTable:
+    Type: AWS::DynamoDB::Table
+    DeletionPolicy: Retain
+    UpdateReplacePolicy: Retain
+    Properties:
+      TableName: FrostPulse_Connections
+      BillingMode: PROVISIONED
+      ProvisionedThroughput:
+        ReadCapacityUnits: 2
+        WriteCapacityUnits: 2
+      AttributeDefinitions:
+        - AttributeName: connectionId
+          AttributeType: S
+      KeySchema:
+        - AttributeName: connectionId
+          KeyType: HASH
+      TimeToLiveSpecification:
+        AttributeName: expiresAt
+        Enabled: true
+
+  EscalationAlertsTopic:
+    Type: AWS::SNS::Topic
+    Properties:
+      TopicName: !Sub "${AWS::StackName}-escalation-alerts"
+
+  FrostPulseWebSocketApi:
+    Type: AWS::ApiGatewayV2::Api
+    Properties:
+      Name: !Sub "${AWS::StackName}-ws"
+      ProtocolType: WEBSOCKET
+      RouteSelectionExpression: "$request.body.action"
+
+  WebsocketAlertsFunction:
+    Type: AWS::Serverless::Function
+    Properties:
+      CodeUri: ../backend/
+      Handler: lambdas.websocket_alerts.handler.handler
+      Timeout: 20
+      Environment:
+        Variables:
+          CONNECTIONS_TABLE: !Ref ConnectionsTable
+          USERS_TABLE: !Ref UsersTable
+          WEBSOCKET_CALLBACK_URL: !Sub "https://${FrostPulseWebSocketApi}.execute-api.${AWS::Region}.${AWS::URLSuffix}/prod"
+          ALERT_SNS_TOPIC_ARN: !Ref EscalationAlertsTopic
+          ALERT_SES_SENDER: !Ref AlertSesSender
+          ALERT_ESCALATION_EMAILS: !Ref AlertEscalationEmails
+      Policies:
+        - Statement:
+            - Effect: Allow
+              Action: [dynamodb:GetItem, dynamodb:PutItem, dynamodb:DeleteItem, dynamodb:Scan]
+              Resource: !GetAtt ConnectionsTable.Arn
+            - Effect: Allow
+              Action: dynamodb:GetItem
+              Resource: !GetAtt UsersTable.Arn
+            - Effect: Allow
+              Action: execute-api:ManageConnections
+              Resource: !Sub "arn:${AWS::Partition}:execute-api:${AWS::Region}:${AWS::AccountId}:${FrostPulseWebSocketApi}/prod/POST/@connections/*"
+            - Effect: Allow
+              Action: sns:Publish
+              Resource: !Ref EscalationAlertsTopic
+            - Effect: Allow
+              Action: ses:SendEmail
+              Resource: '*'
+
+  WebsocketApiInvokePermission:
+    Type: AWS::Lambda::Permission
+    Properties:
+      FunctionName: !Ref WebsocketAlertsFunction
+      Action: lambda:InvokeFunction
+      Principal: apigateway.amazonaws.com
+      SourceArn: !Sub "arn:${AWS::Partition}:execute-api:${AWS::Region}:${AWS::AccountId}:${FrostPulseWebSocketApi}/*"
+
+  WebSocketConnectIntegration:
+    Type: AWS::ApiGatewayV2::Integration
+    Properties:
+      ApiId: !Ref FrostPulseWebSocketApi
+      IntegrationType: AWS_PROXY
+      IntegrationUri: !Sub "arn:${AWS::Partition}:apigateway:${AWS::Region}:lambda:path/2015-03-31/functions/${WebsocketAlertsFunction.Arn}/invocations"
+
+  WebSocketDisconnectIntegration:
+    Type: AWS::ApiGatewayV2::Integration
+    Properties:
+      ApiId: !Ref FrostPulseWebSocketApi
+      IntegrationType: AWS_PROXY
+      IntegrationUri: !Sub "arn:${AWS::Partition}:apigateway:${AWS::Region}:lambda:path/2015-03-31/functions/${WebsocketAlertsFunction.Arn}/invocations"
+
+  WebSocketDefaultIntegration:
+    Type: AWS::ApiGatewayV2::Integration
+    Properties:
+      ApiId: !Ref FrostPulseWebSocketApi
+      IntegrationType: AWS_PROXY
+      IntegrationUri: !Sub "arn:${AWS::Partition}:apigateway:${AWS::Region}:lambda:path/2015-03-31/functions/${WebsocketAlertsFunction.Arn}/invocations"
+
+  WebSocketConnectRoute:
+    Type: AWS::ApiGatewayV2::Route
+    Properties:
+      ApiId: !Ref FrostPulseWebSocketApi
+      RouteKey: "$connect"
+      Target: !Sub "integrations/${WebSocketConnectIntegration}"
+
+  WebSocketDisconnectRoute:
+    Type: AWS::ApiGatewayV2::Route
+    Properties:
+      ApiId: !Ref FrostPulseWebSocketApi
+      RouteKey: "$disconnect"
+      Target: !Sub "integrations/${WebSocketDisconnectIntegration}"
+
+  WebSocketDefaultRoute:
+    Type: AWS::ApiGatewayV2::Route
+    Properties:
+      ApiId: !Ref FrostPulseWebSocketApi
+      RouteKey: "$default"
+      Target: !Sub "integrations/${WebSocketDefaultIntegration}"
+
+  WebSocketDeployment:
+    Type: AWS::ApiGatewayV2::Deployment
+    DependsOn:
+      - WebSocketConnectRoute
+      - WebSocketDisconnectRoute
+      - WebSocketDefaultRoute
+    Properties:
+      ApiId: !Ref FrostPulseWebSocketApi
+
+  WebSocketStage:
+    Type: AWS::ApiGatewayV2::Stage
+    Properties:
+      ApiId: !Ref FrostPulseWebSocketApi
+      StageName: prod
+      DeploymentId: !Ref WebSocketDeployment
+
   HealthFunction:
     Type: AWS::Serverless::Function
     Properties:
@@ -756,6 +906,12 @@ Outputs:
   SosEscalationStateMachineArn:
     Description: State Machine ARN for SOS radius escalation workflow
     Value: !Ref SosEscalationStateMachine
+  EscalationAlertsTopicArn:
+    Description: SNS Topic ARN for 2km escalation notifications
+    Value: !Ref EscalationAlertsTopic
   HttpApiUrl:
     Description: Base URL for HTTP API v2
     Value: !Sub "https://${ServerlessHttpApi}.execute-api.${AWS::Region}.amazonaws.com"
+  WebSocketUrl:
+    Description: Base URL for WebSocket API
+    Value: !Sub "wss://${FrostPulseWebSocketApi}.execute-api.${AWS::Region}.${AWS::URLSuffix}/prod"

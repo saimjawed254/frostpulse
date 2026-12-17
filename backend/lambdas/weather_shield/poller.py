@@ -1,5 +1,7 @@
 from datetime import datetime, timezone
 
+from shared.realtime import emit_realtime_event
+
 from .forecast import ANCHORS, fetch_weather, grid_point
 from .store import GRID_KEY, persist_observation
 from .wellness import issue_checkins, risk_advisory
@@ -16,6 +18,8 @@ def handler(event, context):
             continue
         zone = {**anchor, **sample}
         risk_advisory(zone, now)
+        if sample["riskLevel"] == "CRITICAL" or sample["fogWarning"]:
+            emit_realtime_event("ZONE_ALERT", zone, zone_id=zone_id, now=now)
         if sample["riskLevel"] == "CRITICAL":
             critical[zone_id] = zone
 
