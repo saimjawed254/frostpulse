@@ -19,6 +19,14 @@ export interface AuthTokens {
   expiresIn: number;
 }
 
+export interface TrustedContact {
+  contactId: string;
+  name: string;
+  relation: string;
+  phone: string;
+  email?: string;
+}
+
 export interface UserProfile {
   userId: string;
   email: string;
@@ -38,6 +46,8 @@ export interface UserProfile {
   addressLabel?: string;
   age?: number;
   conditions: HealthCondition[];
+  medicalInstructions?: string;
+  trustedContacts?: TrustedContact[];
   skills: string[];
   organization?: string;
   expiresAt?: number;

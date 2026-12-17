@@ -20,7 +20,7 @@ export default function OnboardingPage() {
   const [zoneId, setZoneId] = useState("zone_jahangirpuri");
   const [age, setAge] = useState("68");
   const [conditions, setConditions] = useState<HealthCondition[]>([]);
-  const [volunteerMode, setVolunteerMode] = useState(false);
+  const [volunteerMode, setVolunteerMode] = useState(true);
 
   function toggleCondition(c: HealthCondition) {
     setConditions((prev) => (prev.includes(c) ? prev.filter((x) => x !== c) : [...prev, c]));

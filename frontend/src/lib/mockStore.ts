@@ -169,6 +169,10 @@ export function mockCreateSos(payload: {
 }): { deduplicated: boolean; incident: Incident } {
   const db = readDb();
   const nowMs = Date.now();
+  const reporterProfile = db.users[payload.userId];
+  const medInfo = reporterProfile?.medicalInstructions
+    ? ` Medical Note: ${reporterProfile.medicalInstructions}`
+    : "";
 
   // 60-second SOS idempotency guard
   const existing = db.incidents.find(
@@ -200,25 +204,25 @@ export function mockCreateSos(payload: {
     zoneName: zone.name,
     lat: payload.lat,
     lon: payload.lon,
-    notes: payload.symptomNotes || "Emergency SOS triggered",
+    notes: `${payload.symptomNotes || "Emergency SOS triggered"}${medInfo}`,
     triage: {
       severityScore: 9,
       confidence: 0.94,
       dispatchType: "MEDICAL_CLINIC",
       rationale: `${zone.name} (${zone.tempC}°C, ΔT ${zone.deltaT6h}°C, fog ${zone.visibilityM}m): ${
-        payload.symptomNotes || "Acute cold-wave medical distress"
-      }.`,
+        payload.symptomNotes || "Emergency SOS"
+      }.${medInfo}`,
       checklist: [
-        "Keep patient indoors & warm; avoid walking in low visibility",
-        "Check pulse, consciousness, and blood pressure",
-        "Prepare transfer to nearest 24x7 medical clinic",
+        "Keep person warm and safe; avoid walking in dense fog",
+        "Check responsiveness, breathing, and vital signs",
+        ...(reporterProfile?.medicalInstructions
+          ? [`Follow medical note: ${reporterProfile.medicalInstructions}`]
+          : ["Coordinate transfer to nearest 24x7 clinic if needed"]),
       ],
-      hindiVoiceScript: `आपातकालीन अलर्ट! ${zone.name} में ${payload.reporterName} को तुरंत सहायता चाहिए। लक्षण: ${
-        payload.symptomNotes || "तेज ठंड और बेचैनी"
-      }। क्या आप सहायता के लिए जा सकते हैं?`,
-      englishVoiceScript: `Emergency alert! In ${zone.name}, ${payload.reporterName} needs urgent assistance (${
-        payload.symptomNotes || "cold-wave distress"
-      }). Can you respond?`,
+      hindiVoiceScript: `Emergency alert in ${zone.name}: ${payload.reporterName} needs urgent assistance.`,
+      englishVoiceScript: `Emergency alert! Near you in ${zone.name}, ${payload.reporterName} triggered an SOS (${
+        payload.symptomNotes || "Emergency"
+      }).${medInfo} Can you help?`,
     },
     audioUrl: null,
     photoUrl: null,

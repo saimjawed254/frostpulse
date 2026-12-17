@@ -694,7 +694,7 @@ export function makeMockJudgeUser(
     return {
       userId: id,
       email: `${id}@demo.frostpulse.in`,
-      name: "Aarav Sharma (Volunteer)",
+      name: "Aarav Sharma",
       role: "member",
       volunteerMode: true,
       available: true,
@@ -704,7 +704,12 @@ export function makeMockJudgeUser(
       zoneId: "zone_jahangirpuri",
       lat: 28.731,
       lon: 77.1658,
+      age: 29,
       conditions: [],
+      medicalInstructions: "No known allergies. Blood group O+.",
+      trustedContacts: [
+        { contactId: "tc_a1", name: "Meera Sharma", relation: "Sister", phone: "+919811002211" },
+      ],
       skills: ["First Aid", "Two-Wheeler"],
       createdAt: t,
       updatedAt: t,
@@ -713,10 +718,10 @@ export function makeMockJudgeUser(
   return {
     userId: id,
     email: `${id}@demo.frostpulse.in`,
-    name: "Ramesh Verma (74)",
+    name: "Ramesh Verma",
     role: "member",
-    volunteerMode: false,
-    available: false,
+    volunteerMode: true,
+    available: true,
     onboardingComplete: true,
     isJudgeDemo: true,
     lang: "en",
@@ -725,7 +730,11 @@ export function makeMockJudgeUser(
     lon: 77.1642,
     age: 74,
     conditions: ["HYPERTENSION", "LIVING_ALONE"],
-    skills: [],
+    medicalInstructions: "Takes Amlodipine 5mg daily. Spare house key with neighbor Flat 2B.",
+    trustedContacts: [
+      { contactId: "tc_r1", name: "Vikash Verma", relation: "Son", phone: "+919811004455" },
+    ],
+    skills: ["Neighborhood Watch"],
     createdAt: t,
     updatedAt: t,
   };

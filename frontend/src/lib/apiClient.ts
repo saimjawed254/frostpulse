@@ -102,8 +102,8 @@ export const api = {
       const user = makeMockJudgeUser(persona, adminTier, scopeId);
       const db = readDb();
       db.users[user.userId] = user;
-      // Ensure volunteer persona also registers in shared volunteer pool so Admin map sees them live
-      if (persona === "volunteer" && !db.volunteers.some((v) => v.userId === user.userId)) {
+      // Unified peer-rescue network: every connected member is both a potential requester and nearby responder
+      if (user.role === "member" && !db.volunteers.some((v) => v.userId === user.userId)) {
         db.volunteers.push({
           userId: user.userId,
           name: user.name,
@@ -111,8 +111,8 @@ export const api = {
           zoneId: user.zoneId,
           lat: user.lat,
           lon: user.lon,
-          available: true,
-          skills: user.skills,
+          available: user.available,
+          skills: user.skills.length ? user.skills : ["Community Member"],
           activeIncidentId: null,
         });
       }
