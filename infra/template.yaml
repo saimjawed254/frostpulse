@@ -15,6 +15,12 @@ Parameters:
     AllowedPattern: '^([A-Za-z0-9_-]{32,128})?$'
     Description: Optional random invitation code. Empty disables public admin enrollment.
 
+  EnableWeatherSimulator:
+    Type: String
+    AllowedValues: ['true', 'false']
+    Default: 'false'
+    Description: Enable HQ simulation only in an isolated demo stack
+
 Globals:
   Function:
     Runtime: python3.12
@@ -197,6 +203,167 @@ Resources:
           Properties:
             Path: /users/me/duty
             Method: PATCH
+            Auth:
+              Authorizer: CognitoJwt
+
+  ZonesTable:
+    Type: AWS::DynamoDB::Table
+    DeletionPolicy: Retain
+    UpdateReplacePolicy: Retain
+    Properties:
+      TableName: FrostPulse_Zones
+      BillingMode: PROVISIONED
+      ProvisionedThroughput:
+        ReadCapacityUnits: 5
+        WriteCapacityUnits: 5
+      AttributeDefinitions:
+        - AttributeName: zoneId
+          AttributeType: S
+      KeySchema:
+        - AttributeName: zoneId
+          KeyType: HASH
+
+  IncidentsTable:
+    Type: AWS::DynamoDB::Table
+    DeletionPolicy: Retain
+    UpdateReplacePolicy: Retain
+    Properties:
+      TableName: FrostPulse_Incidents
+      BillingMode: PROVISIONED
+      ProvisionedThroughput:
+        ReadCapacityUnits: 5
+        WriteCapacityUnits: 5
+      AttributeDefinitions:
+        - AttributeName: incidentId
+          AttributeType: S
+        - AttributeName: status
+          AttributeType: S
+      KeySchema:
+        - AttributeName: incidentId
+          KeyType: HASH
+      GlobalSecondaryIndexes:
+        - IndexName: status-index
+          KeySchema:
+            - AttributeName: status
+              KeyType: HASH
+          Projection:
+            ProjectionType: ALL
+          ProvisionedThroughput:
+            ReadCapacityUnits: 5
+            WriteCapacityUnits: 5
+      TimeToLiveSpecification:
+        AttributeName: weatherExpiresAt
+        Enabled: true
+
+  WeatherPollerFunction:
+    Type: AWS::Serverless::Function
+    Properties:
+      CodeUri: ../backend/
+      Handler: lambdas.weather_shield.poller.handler
+      Timeout: 120
+      ReservedConcurrentExecutions: 1
+      Environment:
+        Variables:
+          OPEN_METEO_URL: https://api.open-meteo.com/v1/forecast
+          ZONES_TABLE: !Ref ZonesTable
+          INCIDENTS_TABLE: !Ref IncidentsTable
+          USERS_TABLE: !Ref UsersTable
+      Policies:
+        - Statement:
+            - Effect: Allow
+              Action: dynamodb:UpdateItem
+              Resource: !GetAtt ZonesTable.Arn
+            - Effect: Allow
+              Action: dynamodb:PutItem
+              Resource: !GetAtt IncidentsTable.Arn
+            - Effect: Allow
+              Action: dynamodb:Query
+              Resource: !Sub "${UsersTable.Arn}/index/role-index"
+      Events:
+        PollEvery15Minutes:
+          Type: Schedule
+          Properties:
+            Schedule: rate(15 minutes)
+
+  WeatherApiFunction:
+    Type: AWS::Serverless::Function
+    Properties:
+      CodeUri: ../backend/
+      Handler: lambdas.weather_shield.handler.handler
+      Environment:
+        Variables:
+          USER_POOL_CLIENT_ID: !Ref AuthUserPoolClient
+          WEATHER_SIMULATOR_ENABLED: !Ref EnableWeatherSimulator
+          ZONES_TABLE: !Ref ZonesTable
+          INCIDENTS_TABLE: !Ref IncidentsTable
+          USERS_TABLE: !Ref UsersTable
+      Policies:
+        - Statement:
+            - Effect: Allow
+              Action: dynamodb:GetItem
+              Resource: !GetAtt UsersTable.Arn
+            - Effect: Allow
+              Action: dynamodb:Query
+              Resource: !Sub "${UsersTable.Arn}/index/role-index"
+            - Effect: Allow
+              Action: [dynamodb:GetItem, dynamodb:Scan, dynamodb:UpdateItem]
+              Resource: !GetAtt ZonesTable.Arn
+            - Effect: Allow
+              Action: [dynamodb:GetItem, dynamodb:Scan, dynamodb:PutItem, dynamodb:UpdateItem]
+              Resource: !GetAtt IncidentsTable.Arn
+      Events:
+        Zones:
+          Type: HttpApi
+          Properties:
+            Path: /zones
+            Method: GET
+        ListCheckins:
+          Type: HttpApi
+          Properties:
+            Path: /checkins
+            Method: GET
+            Auth:
+              Authorizer: CognitoJwt
+        TriggerCheckins:
+          Type: HttpApi
+          Properties:
+            Path: /checkins/trigger
+            Method: POST
+            Auth:
+              Authorizer: CognitoJwt
+        RespondToCheckin:
+          Type: HttpApi
+          Properties:
+            Path: /checkins/{id}/respond
+            Method: POST
+            Auth:
+              Authorizer: CognitoJwt
+        SimulateColdSnap:
+          Type: HttpApi
+          Properties:
+            Path: /simulate/cold-snap
+            Method: POST
+            Auth:
+              Authorizer: CognitoJwt
+        ResetSimulation:
+          Type: HttpApi
+          Properties:
+            Path: /simulate/reset
+            Method: POST
+            Auth:
+              Authorizer: CognitoJwt
+        ListAdvisories:
+          Type: HttpApi
+          Properties:
+            Path: /broadcasts
+            Method: GET
+            Auth:
+              Authorizer: CognitoJwt
+        SendAdvisory:
+          Type: HttpApi
+          Properties:
+            Path: /broadcasts/alert
+            Method: POST
             Auth:
               Authorizer: CognitoJwt
 
