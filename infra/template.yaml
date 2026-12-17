@@ -21,6 +21,12 @@ Parameters:
     Default: 'false'
     Description: Enable HQ simulation only in an isolated demo stack
 
+  TriageModelId:
+    Type: String
+    Default: amazon.nova-micro-v1:0
+    AllowedValues: [amazon.nova-micro-v1:0, amazon.nova-lite-v1:0]
+    Description: In-region Bedrock Nova model for communication briefs
+
 Globals:
   Function:
     Runtime: python3.12
@@ -367,6 +373,94 @@ Resources:
             Auth:
               Authorizer: CognitoJwt
 
+  BriefAudioBucket:
+    Type: AWS::S3::Bucket
+    DeletionPolicy: Retain
+    UpdateReplacePolicy: Retain
+    Properties:
+      PublicAccessBlockConfiguration:
+        BlockPublicAcls: true
+        BlockPublicPolicy: true
+        IgnorePublicAcls: true
+        RestrictPublicBuckets: true
+      OwnershipControls:
+        Rules:
+          - ObjectOwnership: BucketOwnerEnforced
+      BucketEncryption:
+        ServerSideEncryptionConfiguration:
+          - ServerSideEncryptionByDefault:
+              SSEAlgorithm: AES256
+      LifecycleConfiguration:
+        Rules:
+          - Id: ExpireCachedBriefs
+            Status: Enabled
+            Prefix: voice/
+            ExpirationInDays: 7
+
+  BriefAudioBucketPolicy:
+    Type: AWS::S3::BucketPolicy
+    Properties:
+      Bucket: !Ref BriefAudioBucket
+      PolicyDocument:
+        Version: '2012-10-17'
+        Statement:
+          - Effect: Deny
+            Principal: '*'
+            Action: s3:*
+            Resource: [!GetAtt BriefAudioBucket.Arn, !Sub "${BriefAudioBucket.Arn}/*"]
+            Condition:
+              Bool:
+                aws:SecureTransport: false
+
+  AiTriageVoiceFunction:
+    Type: AWS::Serverless::Function
+    Properties:
+      CodeUri: ../backend/
+      Handler: lambdas.ai_triage_voice.handler.handler
+      Timeout: 25
+      Environment:
+        Variables:
+          TRIAGE_MODEL_ID: !Ref TriageModelId
+          BRIEF_AUDIO_BUCKET: !Ref BriefAudioBucket
+          USER_POOL_CLIENT_ID: !Ref AuthUserPoolClient
+          USERS_TABLE: !Ref UsersTable
+          INCIDENTS_TABLE: !Ref IncidentsTable
+      Policies:
+        - Statement:
+            - Effect: Allow
+              Action: dynamodb:GetItem
+              Resource: [!GetAtt UsersTable.Arn, !GetAtt IncidentsTable.Arn]
+            - Effect: Allow
+              Action: bedrock:InvokeModel
+              Resource: !Sub "arn:${AWS::Partition}:bedrock:${AWS::Region}::foundation-model/${TriageModelId}"
+            - Effect: Allow
+              Action: polly:SynthesizeSpeech
+              Resource: '*'
+            - Effect: Allow
+              Action: s3:ListBucket
+              Resource: !GetAtt BriefAudioBucket.Arn
+              Condition:
+                StringLike:
+                  s3:prefix: voice/*.mp3
+            - Effect: Allow
+              Action: [s3:GetObject, s3:PutObject]
+              Resource: !Sub "${BriefAudioBucket.Arn}/voice/*.mp3"
+      Events:
+        IncidentBrief:
+          Type: HttpApi
+          Properties:
+            Path: /incidents/{id}/brief
+            Method: POST
+            Auth:
+              Authorizer: CognitoJwt
+        CheckinVoice:
+          Type: HttpApi
+          Properties:
+            Path: /checkins/{id}/voice
+            Method: POST
+            Auth:
+              Authorizer: CognitoJwt
+
   HealthFunction:
     Type: AWS::Serverless::Function
     Properties:
@@ -392,6 +486,9 @@ Resources:
 
 # Varun & Yash: Add nested stacks under infra/stacks/ (core-data.yaml, weather-ai.yaml, sos-realtime.yaml)
 Outputs:
+  AiTriageVoiceFunctionArn:
+    Description: Function ARN for IAM-authorized workflow integration
+    Value: !GetAtt AiTriageVoiceFunction.Arn
   HttpApiUrl:
     Description: Base URL for HTTP API v2
     Value: !Sub "https://${ServerlessHttpApi}.execute-api.${AWS::Region}.amazonaws.com"
