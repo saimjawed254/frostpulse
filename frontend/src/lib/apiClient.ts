@@ -1,12 +1,19 @@
+import { makeMockJudgeUser } from "@/lib/mockData";
 import {
-  makeMockJudgeUser,
-  MOCK_CHECKINS,
-  MOCK_INCIDENTS,
-  MOCK_MEMBERS,
-  MOCK_SHELTERS,
-  MOCK_VOLUNTEERS,
-  MOCK_ZONES,
-} from "@/lib/mockData";
+  getNearestForIncident,
+  haversineM,
+  mockAssignIncident,
+  mockCreateSos,
+  mockReportUnhoused,
+  mockResetDb,
+  mockRespondCheckin,
+  mockTriggerColdSnap,
+  mockTriggerZoneCheckin,
+  mockUpdateCampStatus,
+  mockUpdateIncidentStatus,
+  readDb,
+  writeDb,
+} from "@/lib/mockStore";
 import type {
   AdminTier,
   AuthResponse,
@@ -25,7 +32,7 @@ import type {
 const API_BASE = (process.env.NEXT_PUBLIC_API_URL || "").replace(/\/$/, "");
 const DEFAULT_MOCK = process.env.NEXT_PUBLIC_USE_MOCK !== "false" || !API_BASE;
 
-// Flip individual slices to `true` (live) as Varun and Yash deploy each Lambda!
+// Flip individual slices to `true` as Varun and Yash ship each live AWS Lambda
 export const LIVE_ENDPOINTS = {
   auth: !DEFAULT_MOCK && false,
   zones: !DEFAULT_MOCK && false,
@@ -38,28 +45,12 @@ export const LIVE_ENDPOINTS = {
   reports: !DEFAULT_MOCK && false,
 };
 
-const STORAGE_TOKEN_KEY = "frostpulse_id_token";
-const STORAGE_USER_KEY = "frostpulse_user";
-
-// Mutable in-memory mock state so local interactions feel completely real
-let mockZones: Zone[] = structuredClone(MOCK_ZONES);
-let mockIncidents: Incident[] = structuredClone(MOCK_INCIDENTS);
-let mockCheckins: CheckIn[] = structuredClone(MOCK_CHECKINS);
-
-function haversineM(lat1: number, lon1: number, lat2: number, lon2: number): number {
-  const R = 6371000;
-  const toRad = (d: number) => (d * Math.PI) / 180;
-  const dLat = toRad(lat2 - lat1);
-  const dLon = toRad(lon2 - lon1);
-  const a =
-    Math.sin(dLat / 2) ** 2 +
-    Math.cos(toRad(lat1)) * Math.cos(toRad(lat2)) * Math.sin(dLon / 2) ** 2;
-  return Math.round(2 * R * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a)));
-}
+const STORAGE_TOKEN_KEY = "frostpulse_tab_id_token";
+const STORAGE_USER_KEY = "frostpulse_tab_user";
 
 async function request<T>(path: string, init?: RequestInit): Promise<T> {
   const token =
-    typeof window !== "undefined" ? localStorage.getItem(STORAGE_TOKEN_KEY) : null;
+    typeof window !== "undefined" ? sessionStorage.getItem(STORAGE_TOKEN_KEY) : null;
   const res = await fetch(`${API_BASE}${path}`, {
     ...init,
     headers: {
@@ -69,28 +60,28 @@ async function request<T>(path: string, init?: RequestInit): Promise<T> {
     },
   });
   if (!res.ok) {
-    const errText = await res.text();
-    throw new Error(`API ${res.status}: ${errText}`);
+    throw new Error(`API ${res.status}: ${await res.text()}`);
   }
   return res.json() as Promise<T>;
 }
 
+// Per-tab sessionStorage lets you open multiple browser tabs acting as Admin, Citizen, Volunteer, and Camp Desk simultaneously!
 export function saveSession(auth: AuthResponse) {
   if (typeof window === "undefined") return;
-  localStorage.setItem(STORAGE_TOKEN_KEY, auth.tokens.idToken);
-  localStorage.setItem(STORAGE_USER_KEY, JSON.stringify(auth.user));
+  sessionStorage.setItem(STORAGE_TOKEN_KEY, auth.tokens.idToken);
+  sessionStorage.setItem(STORAGE_USER_KEY, JSON.stringify(auth.user));
 }
 
 export function loadStoredUser(): UserProfile | null {
   if (typeof window === "undefined") return null;
-  const raw = localStorage.getItem(STORAGE_USER_KEY);
+  const raw = sessionStorage.getItem(STORAGE_USER_KEY);
   return raw ? (JSON.parse(raw) as UserProfile) : null;
 }
 
 export function clearSession() {
   if (typeof window === "undefined") return;
-  localStorage.removeItem(STORAGE_TOKEN_KEY);
-  localStorage.removeItem(STORAGE_USER_KEY);
+  sessionStorage.removeItem(STORAGE_TOKEN_KEY);
+  sessionStorage.removeItem(STORAGE_USER_KEY);
 }
 
 export const api = {
@@ -109,6 +100,23 @@ export const api = {
         return res;
       }
       const user = makeMockJudgeUser(persona, adminTier, scopeId);
+      const db = readDb();
+      db.users[user.userId] = user;
+      // Ensure volunteer persona also registers in shared volunteer pool so Admin map sees them live
+      if (persona === "volunteer" && !db.volunteers.some((v) => v.userId === user.userId)) {
+        db.volunteers.push({
+          userId: user.userId,
+          name: user.name,
+          unitRole: "VOLUNTEER",
+          zoneId: user.zoneId,
+          lat: user.lat,
+          lon: user.lon,
+          available: true,
+          skills: user.skills,
+          activeIncidentId: null,
+        });
+      }
+      writeDb(db);
       const res: AuthResponse = {
         tokens: {
           idToken: `mock-jwt-${user.userId}`,
@@ -132,12 +140,31 @@ export const api = {
         saveSession(res);
         return res;
       }
+      const db = readDb();
+      const matched = Object.values(db.users).find(
+        (u) => u.email.toLowerCase() === email.toLowerCase()
+      );
+      if (matched) {
+        const nextRoute =
+          matched.role === "admin"
+            ? "/admin"
+            : matched.onboardingComplete
+            ? "/app"
+            : "/app/onboarding";
+        const res: AuthResponse = {
+          tokens: { idToken: `mock-${matched.userId}`, accessToken: "a", refreshToken: "r", expiresIn: 3600 },
+          user: matched,
+          nextRoute,
+        };
+        saveSession(res);
+        return res;
+      }
       const isAdmin = email.toLowerCase().includes("admin");
       const user = makeMockJudgeUser(isAdmin ? "admin" : "citizen");
       user.email = email;
       user.isJudgeDemo = false;
       const res: AuthResponse = {
-        tokens: { idToken: `mock-${email}`, accessToken: "a", refreshToken: "r", expiresIn: 3600 },
+        tokens: { idToken: `mock-${user.userId}`, accessToken: "a", refreshToken: "r", expiresIn: 3600 },
         user,
         nextRoute: isAdmin ? "/admin" : "/app",
       };
@@ -161,6 +188,9 @@ export const api = {
         saveSession(res);
         return res;
       }
+      if (payload.accountType === "admin" && payload.adminAccessCode !== "FROST-ADMIN-2026") {
+        throw new Error("Invalid Admin Invite Code (use FROST-ADMIN-2026 for demo)");
+      }
       const isAdmin = payload.accountType === "admin";
       const user = makeMockJudgeUser(isAdmin ? "admin" : "citizen");
       user.name = payload.name;
@@ -168,8 +198,11 @@ export const api = {
       user.phone = payload.phone;
       user.isJudgeDemo = false;
       user.onboardingComplete = isAdmin;
+      const db = readDb();
+      db.users[user.userId] = user;
+      writeDb(db);
       const res: AuthResponse = {
-        tokens: { idToken: `mock-${payload.email}`, accessToken: "a", refreshToken: "r", expiresIn: 3600 },
+        tokens: { idToken: `mock-${user.userId}`, accessToken: "a", refreshToken: "r", expiresIn: 3600 },
         user,
         nextRoute: isAdmin ? "/admin" : "/app/onboarding",
       };
@@ -182,8 +215,31 @@ export const api = {
         return request("/users/me/profile", { method: "PUT", body: JSON.stringify(profile) });
       }
       const existing = loadStoredUser() || makeMockJudgeUser("citizen");
-      const updated = { ...existing, ...profile, onboardingComplete: true, updatedAt: new Date().toISOString() };
-      localStorage.setItem(STORAGE_USER_KEY, JSON.stringify(updated));
+      const updated: UserProfile = {
+        ...existing,
+        ...profile,
+        onboardingComplete: true,
+        updatedAt: new Date().toISOString(),
+      };
+      sessionStorage.setItem(STORAGE_USER_KEY, JSON.stringify(updated));
+      const db = readDb();
+      db.users[updated.userId] = updated;
+      if (updated.volunteerMode) {
+        const idx = db.volunteers.findIndex((v) => v.userId === updated.userId);
+        const entry: MapVolunteer = {
+          userId: updated.userId,
+          name: updated.name,
+          unitRole: "VOLUNTEER",
+          zoneId: updated.zoneId,
+          lat: updated.lat,
+          lon: updated.lon,
+          available: updated.available,
+          skills: updated.skills.length ? updated.skills : ["Community Responder"],
+        };
+        if (idx >= 0) db.volunteers[idx] = entry;
+        else db.volunteers.push(entry);
+      }
+      writeDb(db);
       return { user: updated, nextRoute: "/app" };
     },
 
@@ -197,8 +253,32 @@ export const api = {
         await request("/users/me/duty", { method: "PATCH", body: JSON.stringify(payload) });
       }
       const existing = loadStoredUser() || makeMockJudgeUser("citizen");
-      const updated = { ...existing, ...payload, updatedAt: new Date().toISOString() };
-      localStorage.setItem(STORAGE_USER_KEY, JSON.stringify(updated));
+      const updated: UserProfile = {
+        ...existing,
+        ...payload,
+        updatedAt: new Date().toISOString(),
+      };
+      sessionStorage.setItem(STORAGE_USER_KEY, JSON.stringify(updated));
+      const db = readDb();
+      db.users[updated.userId] = updated;
+      const idx = db.volunteers.findIndex((v) => v.userId === updated.userId);
+      if (payload.volunteerMode) {
+        const entry: MapVolunteer = {
+          userId: updated.userId,
+          name: updated.name,
+          unitRole: "VOLUNTEER",
+          zoneId: updated.zoneId,
+          lat: payload.lat,
+          lon: payload.lon,
+          available: payload.available,
+          skills: updated.skills.length ? updated.skills : ["Community Responder"],
+        };
+        if (idx >= 0) db.volunteers[idx] = entry;
+        else db.volunteers.push(entry);
+      } else if (idx >= 0) {
+        db.volunteers[idx] = { ...db.volunteers[idx], available: false };
+      }
+      writeDb(db);
       return updated;
     },
   },
@@ -209,7 +289,7 @@ export const api = {
         const res = await request<{ zones: Zone[] }>("/zones");
         return res.zones;
       }
-      return mockZones;
+      return readDb().zones;
     },
   },
 
@@ -220,10 +300,12 @@ export const api = {
         const res = await request<{ shelters: Shelter[] }>(`/shelters${qs}`);
         return res.shelters;
       }
-      return MOCK_SHELTERS.map((s) => ({
-        ...s,
-        distanceM: lat != null && lon != null ? haversineM(lat, lon, s.lat, s.lon) : undefined,
-      })).sort((a, b) => (a.distanceM ?? 0) - (b.distanceM ?? 0));
+      return readDb()
+        .shelters.map((s) => ({
+          ...s,
+          distanceM: lat != null && lon != null ? haversineM(lat, lon, s.lat, s.lon) : undefined,
+        }))
+        .sort((a, b) => (a.distanceM ?? 0) - (b.distanceM ?? 0));
     },
   },
 
@@ -233,13 +315,13 @@ export const api = {
         const res = await request<{ volunteers: MapVolunteer[] }>("/volunteers");
         return res.volunteers;
       }
-      return MOCK_VOLUNTEERS;
+      return readDb().volunteers;
     },
   },
 
   members: {
     async list(): Promise<MapMemberPin[]> {
-      return MOCK_MEMBERS;
+      return readDb().members;
     },
   },
 
@@ -249,41 +331,20 @@ export const api = {
         const res = await request<{ incidents: Incident[] }>(`/incidents?status=${status}`);
         return res.incidents;
       }
-      return status === "ALL"
-        ? mockIncidents
-        : mockIncidents.filter((i) => i.status !== "RESOLVED");
+      const list = readDb().incidents;
+      return status === "ALL" ? list : list.filter((i) => i.status !== "RESOLVED");
     },
 
     async nearest(incidentId: string): Promise<{ volunteers: NearestVolunteer[]; shelters: Shelter[] }> {
       if (LIVE_ENDPOINTS.dispatch) {
         return request(`/incidents/${incidentId}/nearest`);
       }
-      const inc = mockIncidents.find((i) => i.incidentId === incidentId) || mockIncidents[0];
-      const volunteers: NearestVolunteer[] = MOCK_VOLUNTEERS.filter((v) => v.available)
-        .map((v) => {
-          const distanceM = haversineM(inc.lat, inc.lon, v.lat, v.lon);
-          return {
-            ...v,
-            distanceM,
-            etaMin: Math.max(1, Math.round(distanceM / 120)),
-            ringRadius: (distanceM <= 500 ? "0-500m" : distanceM <= 2000 ? "500m-2km" : ">2km") as
-              | "0-500m"
-              | "500m-2km"
-              | ">2km",
-            fogRouteWarning: "Dense fog — caution advised",
-          };
-        })
-        .sort((a, b) => a.distanceM - b.distanceM);
-
-      const shelters = MOCK_SHELTERS.map((s) => ({
-        ...s,
-        distanceM: haversineM(inc.lat, inc.lon, s.lat, s.lon),
-      })).sort((a, b) => (a.distanceM ?? 0) - (b.distanceM ?? 0));
-      return { volunteers, shelters };
+      return getNearestForIncident(incidentId);
     },
 
     async createSos(payload: {
       userId: string;
+      reporterName?: string;
       lat: number;
       lon: number;
       lang: "hi" | "en";
@@ -293,20 +354,11 @@ export const api = {
       if (LIVE_ENDPOINTS.incidents) {
         return request("/sos", { method: "POST", body: JSON.stringify(payload) });
       }
-      const nowIso = new Date().toISOString();
-      const newInc: Incident = {
-        ...MOCK_INCIDENTS[0],
-        incidentId: `inc_${Math.random().toString(16).slice(2, 6)}`,
-        reporterId: payload.userId,
-        lat: payload.lat,
-        lon: payload.lon,
-        notes: payload.symptomNotes || "Emergency SOS triggered",
-        status: "RINGING_500M",
-        createdAt: nowIso,
-        timeline: [{ at: nowIso, event: "SOS_TRIGGERED", detail: "Mock SOS created locally" }],
-      };
-      mockIncidents = [newInc, ...mockIncidents];
-      return { deduplicated: false, incident: newInc };
+      const user = loadStoredUser();
+      return mockCreateSos({
+        ...payload,
+        reporterName: payload.reporterName || user?.name || "Citizen",
+      });
     },
 
     async assign(
@@ -320,32 +372,7 @@ export const api = {
         });
         return res.incident;
       }
-      const vol = MOCK_VOLUNTEERS.find((v) => v.userId === payload.volunteerId);
-      const shl = MOCK_SHELTERS.find((s) => s.shelterId === payload.targetShelterId);
-      mockIncidents = mockIncidents.map((inc) =>
-        inc.incidentId !== incidentId
-          ? inc
-          : {
-              ...inc,
-              status: "DISPATCHED",
-              assignedVolunteer: vol
-                ? { userId: vol.userId, name: vol.name, distanceM: 240, etaMin: 2 }
-                : inc.assignedVolunteer,
-              targetShelterId: shl?.shelterId ?? inc.targetShelterId,
-              targetShelterName: shl?.name ?? inc.targetShelterName,
-              reliefItems: payload.reliefItems ?? inc.reliefItems,
-              campStatus: shl ? "NOTIFIED" : inc.campStatus,
-              timeline: [
-                ...inc.timeline,
-                {
-                  at: new Date().toISOString(),
-                  event: "DISPATCHED",
-                  detail: `Assigned ${vol?.name ?? payload.volunteerId}${shl ? ` + ${shl.name}` : ""}`,
-                },
-              ],
-            }
-      );
-      return mockIncidents.find((i) => i.incidentId === incidentId)!;
+      return mockAssignIncident(incidentId, payload);
     },
 
     async updateStatus(
@@ -359,19 +386,7 @@ export const api = {
         });
         return res.incident;
       }
-      mockIncidents = mockIncidents.map((inc) =>
-        inc.incidentId !== incidentId
-          ? inc
-          : {
-              ...inc,
-              status: payload.status,
-              timeline: [
-                ...inc.timeline,
-                { at: new Date().toISOString(), event: payload.status, detail: payload.note || payload.status },
-              ],
-            }
-      );
-      return mockIncidents.find((i) => i.incidentId === incidentId)!;
+      return mockUpdateIncidentStatus(incidentId, payload);
     },
 
     async updateCampStatus(
@@ -385,23 +400,7 @@ export const api = {
         });
         return res.incident;
       }
-      mockIncidents = mockIncidents.map((inc) =>
-        inc.incidentId !== incidentId
-          ? inc
-          : {
-              ...inc,
-              campStatus: payload.campStatus,
-              timeline: [
-                ...inc.timeline,
-                {
-                  at: new Date().toISOString(),
-                  event: `CAMP_${payload.campStatus}`,
-                  detail: payload.note || `Camp status -> ${payload.campStatus}`,
-                },
-              ],
-            }
-      );
-      return mockIncidents.find((i) => i.incidentId === incidentId)!;
+      return mockUpdateCampStatus(incidentId, payload);
     },
 
     async requestBackup(incidentId: string, reason: string): Promise<Incident> {
@@ -412,16 +411,77 @@ export const api = {
         });
         return res.incident;
       }
-      mockIncidents = mockIncidents.map((inc) =>
-        inc.incidentId !== incidentId
-          ? inc
-          : {
-              ...inc,
-              hqBackupRequested: true,
-              timeline: [...inc.timeline, { at: new Date().toISOString(), event: "HQ_BACKUP_REQUESTED", detail: reason }],
-            }
-      );
-      return mockIncidents.find((i) => i.incidentId === incidentId)!;
+      const db = readDb();
+      let updated: Incident | null = null;
+      db.incidents = db.incidents.map((inc) => {
+        if (inc.incidentId !== incidentId) return inc;
+        updated = {
+          ...inc,
+          hqBackupRequested: true,
+          timeline: [
+            ...inc.timeline,
+            { at: new Date().toISOString(), event: "HQ_BACKUP_REQUESTED", detail: reason },
+          ],
+        };
+        return updated;
+      });
+      writeDb(db);
+      return updated!;
+    },
+  },
+
+  checkins: {
+    async list(zoneId?: string): Promise<CheckIn[]> {
+      if (LIVE_ENDPOINTS.checkins) {
+        const qs = zoneId ? `?zoneId=${zoneId}` : "";
+        const res = await request<{ checkins: CheckIn[] }>(`/checkins${qs}`);
+        return res.checkins;
+      }
+      const all = readDb().checkins;
+      return zoneId ? all.filter((c) => c.zoneId === zoneId) : all;
+    },
+
+    async trigger(zoneId: string): Promise<{ triggeredCount: number; checkins: CheckIn[] }> {
+      if (LIVE_ENDPOINTS.checkins) {
+        return request("/checkins/trigger", { method: "POST", body: JSON.stringify({ zoneId }) });
+      }
+      const checkins = mockTriggerZoneCheckin(zoneId);
+      return { triggeredCount: checkins.length, checkins };
+    },
+
+    async respond(
+      checkinId: string,
+      payload: { response: "OK" | "NEED_RUNNER"; needType?: string }
+    ) {
+      if (LIVE_ENDPOINTS.checkins) {
+        return request(`/checkins/${checkinId}/respond`, {
+          method: "POST",
+          body: JSON.stringify(payload),
+        });
+      }
+      return mockRespondCheckin(checkinId, payload);
+    },
+  },
+
+  reports: {
+    async unhoused(payload: {
+      reporterId: string;
+      reporterName: string;
+      lat: number;
+      lon: number;
+      peopleCount: number;
+      needsBlanket: boolean;
+      needsMedical: boolean;
+      notes: string;
+      photoPreviewUrl?: string | null;
+    }) {
+      if (LIVE_ENDPOINTS.reports) {
+        return request<{ incident: Incident; nearestShelter: Shelter; photoUploadUrl?: string }>(
+          "/reports/unhoused",
+          { method: "POST", body: JSON.stringify(payload) }
+        );
+      }
+      return mockReportUnhoused(payload);
     },
   },
 
@@ -436,34 +496,14 @@ export const api = {
       if (LIVE_ENDPOINTS.simulator) {
         return request("/simulate/cold-snap", { method: "POST", body: JSON.stringify(payload) });
       }
-      mockZones = mockZones.map((z) =>
-        z.zoneId !== payload.zoneId
-          ? z
-          : {
-              ...z,
-              tempC: payload.newTempC,
-              feelsLikeC: Number((payload.newTempC - 2.6).toFixed(1)),
-              deltaT6h: -Math.abs(payload.tempDropC),
-              visibilityM: payload.visibilityM,
-              fogWarning: payload.visibilityM <= 200,
-              riskLevel: "CRITICAL",
-              isSimulated: true,
-              tempHistory6h: [...z.tempHistory6h.slice(1), payload.newTempC],
-              pendingCheckinCount: z.pendingCheckinCount + 1,
-              updatedAt: new Date().toISOString(),
-            }
-      );
-      const zone = mockZones.find((z) => z.zoneId === payload.zoneId)!;
-      return { zone, triggeredCheckins: mockCheckins };
+      return mockTriggerColdSnap(payload);
     },
 
     async reset(): Promise<{ reset: boolean }> {
       if (LIVE_ENDPOINTS.simulator) {
         return request("/simulate/reset", { method: "POST" });
       }
-      mockZones = structuredClone(MOCK_ZONES);
-      mockIncidents = structuredClone(MOCK_INCIDENTS);
-      mockCheckins = structuredClone(MOCK_CHECKINS);
+      mockResetDb();
       return { reset: true };
     },
   },

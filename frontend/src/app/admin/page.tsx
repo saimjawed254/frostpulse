@@ -483,6 +483,16 @@ export default function AdminCommandCenterPage() {
                 </div>
               </div>
 
+              {selectedIncident.photoUrl && (
+                <div className="mt-3 overflow-hidden rounded-xl border border-stone-800">
+                  <img
+                    src={selectedIncident.photoUrl}
+                    alt="Bystander report"
+                    className="h-28 w-full object-cover"
+                  />
+                </div>
+              )}
+
               {/* Bedrock Clinical Triage */}
               <div className="mt-3 border-t border-amber-500/15 pt-3">
                 <div className="font-mono text-[10px] font-semibold text-amber-300">
@@ -570,6 +580,18 @@ export default function AdminCommandCenterPage() {
                   Request HQ Backup
                 </button>
               )}
+
+              {(adminUser.adminTier === "HQ" || adminUser.adminTier === "WARD") && (
+                <button
+                  onClick={async () => {
+                    await api.checkins.trigger(selectedIncident.zoneId);
+                    await refreshAll();
+                  }}
+                  className="mt-2 w-full rounded-xl border border-amber-500/35 bg-amber-500/10 py-2 font-mono text-[10.5px] font-semibold text-amber-200 hover:bg-amber-500/20"
+                >
+                  Trigger Senior Check-In ({selectedIncident.zoneName})
+                </button>
+              )}
             </>
           ) : (
             inspectedZone && (
@@ -614,6 +636,18 @@ export default function AdminCommandCenterPage() {
                     <div className="text-[10px] text-stone-400">Active Incidents</div>
                   </div>
                 </div>
+
+                {(adminUser.adminTier === "HQ" || adminUser.adminTier === "WARD") && (
+                  <button
+                    onClick={async () => {
+                      await api.checkins.trigger(inspectedZone.zoneId);
+                      await refreshAll();
+                    }}
+                    className="mt-3 w-full rounded-xl border border-amber-500/40 bg-amber-500/15 py-2 font-mono text-[10.5px] font-semibold text-amber-200 hover:bg-amber-500/25"
+                  >
+                    Trigger Ward Senior Check-In
+                  </button>
+                )}
               </>
             )
           )}

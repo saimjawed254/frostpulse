@@ -1,3 +1,4 @@
+import { subscribeMockBus } from "@/lib/mockStore";
 import type { WsEnvelope } from "@/types/frostpulse";
 
 const WS_URL = process.env.NEXT_PUBLIC_WS_URL || "";
@@ -10,11 +11,14 @@ export function connectRealtime(
   let ws: WebSocket | null = null;
   let closed = false;
 
+  // Always subscribe to cross-tab BroadcastChannel mock bus so multi-tab demos sync instantaneously
+  const unsubMock = subscribeMockBus(onEvent);
+
   const pollId = setInterval(() => {
     if (!ws || ws.readyState !== WebSocket.OPEN) {
       onFallbackPoll();
     }
-  }, 4000);
+  }, 3500);
 
   if (WS_URL.startsWith("wss://") || WS_URL.startsWith("ws://")) {
     try {
@@ -24,22 +28,23 @@ export function connectRealtime(
         try {
           onEvent(JSON.parse(ev.data) as WsEnvelope);
         } catch {
-          // ignore malformed WS frames
+          // ignore malformed frames
         }
       };
       ws.onclose = () => {
         if (!closed) {
-          // 4s polling fallback automatically remains active
+          // 3.5s polling fallback stays active
         }
       };
     } catch {
-      // silent fallback to 4s polling
+      // silent fallback
     }
   }
 
   return () => {
     closed = true;
     clearInterval(pollId);
+    unsubMock();
     ws?.close();
   };
 }
