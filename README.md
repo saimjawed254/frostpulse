@@ -8,12 +8,17 @@ FrostPulse protects vulnerable seniors and unhoused citizens during sudden winte
 3. **Hierarchical Command Center:** Full-viewport 2D grayscale Delhi GIS map with dampened thermal heatmap, contiguous real Delhi Municipal Ward boundaries, zoomable corner telemetry cards, and strict `HQ -> WARD -> CAMP` authority separation.
 
 ## Quickstart (Frontend Prototype)
+Set `NEXT_PUBLIC_USE_MOCK=true` and `NEXT_PUBLIC_ENABLE_JUDGE_DEMO=true` in `frontend/.env.local` to enable the mock Judge personas, then run:
 ```bash
 cd frontend
 npm install
 npm run dev
 ```
 Open `http://localhost:3000` in multiple browser tabs to test `HQ`, `Ward Officer`, `Camp Desk`, and multiple unified mobile members simultaneously (synced in real time via `BroadcastChannel`).
+
+## Live Authentication
+
+See the [authentication setup and test guide](./backend/lambdas/auth/README.md) for local checks, frontend configuration, and AWS deployment steps.
 
 ## Architecture & API Specification
 See [ARCHITECTURE.md](./ARCHITECTURE.md) for the complete system architecture, user/admin flows, DynamoDB schema, AWS Step Functions workflow, and full REST + WebSocket API contract.

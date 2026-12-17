@@ -84,8 +84,7 @@ All UI screens (`/`, `/app`, `/app/onboarding`, `/admin`) are **100% isolated fr
     * `role === "admin"` $\rightarrow$ `/admin`
     * `role === "member" && !onboardingComplete` $\rightarrow$ `/app/onboarding`
     * `role === "member" && onboardingComplete` $\rightarrow$ `/app`
-* **Demo Bypass (`POST /auth/judge-login`):**
-  * Spawns an ephemeral concurrent-safe Cognito + DynamoDB session (`ttl = 4h`) populated with realistic persona data so multiple testers can act out roles simultaneously without collisions.
+* **Judge Quick-Bypass:** An explicitly enabled frontend demo uses independent mock personas and synthetic data. The live API has no Judge login route. The original Cognito/DynamoDB Judge session design remains deferred.
 
 ### 4.2 New Member Onboarding (`/app/onboarding`)
 * Shown once after first member sign-up (~15 seconds):
@@ -153,13 +152,15 @@ There is **no separate Citizen vs. Volunteer mode toggle**. Every member is part
 
 | Method & Path | Auth | Request Body | Response (`200` / `201`) |
 | :--- | :--- | :--- | :--- |
-| `POST /auth/signup` | Public | `{ name, email, phone?, password, accountType: "member"\|"admin", adminAccessCode? }` | `{ tokens, user: UserProfile, nextRoute }` |
+| `POST /auth/signup` | Public | `{ name, email, phone?, password, accountType: "member"\|"admin", adminAccessCode? }` | `201 { email, verificationRequired: true }` |
 | `POST /auth/login` | Public | `{ email, password }` | `{ tokens, user: UserProfile, nextRoute }` |
-| `POST /auth/judge-login` | Public | `{ persona: "admin"\|"citizen"\|"volunteer", adminTier?, scopeId? }` | `{ tokens, user: UserProfile, nextRoute }` |
+| `POST /auth/verify` | Public | `{ email, code }` | `{ verified: true }` |
+| `POST /auth/resend-verification` | Public | `{ email }` | `{ sent: true }` |
 | `POST /auth/refresh` | Public | `{ refreshToken, userId }` | `{ idToken, accessToken, expiresIn }` |
+| `POST /auth/logout` | Refresh token | `{ refreshToken }` | `{ signedOut: true }` |
 | `GET /users/me` | JWT | — | `{ user: UserProfile, nextRoute }` |
-| `PUT /users/me/profile` | JWT | `{ name?, phone?, age?, zoneId?, lat?, lon?, conditions?, medicalInstructions?, trustedContacts?, available? }` | `{ user: UserProfile, nextRoute: "/app" }` |
-| `PATCH /users/me/duty` | JWT | `{ volunteerMode, available, lat, lon }` | `{ ...updated UserProfile fields }` |
+| `PUT /users/me/profile` | Member JWT | `{ name?, phone?, age?, zoneId?, lat?, lon?, conditions?, medicalInstructions?, trustedContacts?, available?, volunteerMode?, lang? }` | `{ user: UserProfile, nextRoute: "/app" }` |
+| `PATCH /users/me/duty` | Member JWT | `{ volunteerMode, available, lat, lon }` | `{ ...updated UserProfile fields }` |
 
 ### 6.2 Zones, Weather, Check-Ins & Simulator
 

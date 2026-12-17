@@ -21,7 +21,8 @@ import {
   Volume2,
   X,
 } from "lucide-react";
-import { api, loadStoredUser } from "@/lib/apiClient";
+import { api, DEMO_AUTH, loadStoredUser } from "@/lib/apiClient";
+import SignOutButton from "@/components/SignOutButton";
 import { makeMockJudgeUser } from "@/lib/mockData";
 import { speakBrief, startRingtone, stopSpeech } from "@/lib/voicePlayer";
 import { connectRealtime } from "@/lib/wsClient";
@@ -347,7 +348,7 @@ export default function UnifiedMemberAppPage() {
     e.preventDefault();
     const { user: updated } = await api.auth.updateProfile({
       name: editName.trim() || user.name,
-      phone: editPhone.trim() || undefined,
+      phone: editPhone.trim(),
       age: Number(editAge) || undefined,
       conditions: editConditions,
       medicalInstructions: editMedNotes.trim(),
@@ -472,7 +473,7 @@ export default function UnifiedMemberAppPage() {
       )}
 
       {/* Multi-Tab Demo Switcher Bar */}
-      <div className="flex items-center justify-between rounded-xl border border-amber-500/20 bg-[#110d0a] px-2.5 py-1.5 font-mono text-[10px]">
+      {DEMO_AUTH && user.isJudgeDemo && <div className="flex items-center justify-between rounded-xl border border-amber-500/20 bg-[#110d0a] px-2.5 py-1.5 font-mono text-[10px]">
         <span className="text-amber-300">TAB PERSONA:</span>
         <div className="flex gap-1">
           <button
@@ -498,7 +499,7 @@ export default function UnifiedMemberAppPage() {
             Admin
           </button>
         </div>
-      </div>
+      </div>}
 
       {/* Top Header: Unified User Identity + Sync Location + Weather + Settings */}
       <header className="rounded-2xl border border-stone-800 bg-[#100d0b] p-3.5">
@@ -514,6 +515,7 @@ export default function UnifiedMemberAppPage() {
           </div>
 
           <div className="flex items-center gap-1.5">
+            <SignOutButton />
             <button
               onClick={syncLocation}
               className="inline-flex items-center gap-1 rounded-lg border border-amber-500/40 bg-amber-500/15 px-2.5 py-1.5 font-mono text-[10.5px] font-semibold text-amber-200 hover:bg-amber-500/25"
@@ -527,13 +529,13 @@ export default function UnifiedMemberAppPage() {
             >
               <Settings className="h-4 w-4" />
             </button>
-            <button
+            {DEMO_AUTH && user.isJudgeDemo && <button
               onClick={() => router.push("/admin")}
               className="rounded-lg border border-stone-700 p-1.5 text-stone-300 hover:text-white"
               title="Command Center"
             >
               <Shield className="h-4 w-4" />
-            </button>
+            </button>}
           </div>
         </div>
 

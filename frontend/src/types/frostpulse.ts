@@ -55,6 +55,11 @@ export interface UserProfile {
   updatedAt: string;
 }
 
+export interface SignupPendingResponse {
+  email: string;
+  verificationRequired: true;
+}
+
 export interface AuthResponse {
   tokens: AuthTokens;
   user: UserProfile;

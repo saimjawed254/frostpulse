@@ -5,7 +5,8 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 import DelhiTacticalMap from "@/components/DelhiTacticalMap";
 import DotMatrixChart from "@/components/DotMatrixChart";
 import ThermalDropTree from "@/components/ThermalDropTree";
-import { api, loadStoredUser } from "@/lib/apiClient";
+import { api, DEMO_AUTH, loadStoredUser } from "@/lib/apiClient";
+import SignOutButton from "@/components/SignOutButton";
 import type { WeatherGridPoint } from "@/lib/weatherApi";
 import { connectRealtime } from "@/lib/wsClient";
 import {
@@ -90,12 +91,8 @@ export default function AdminCommandCenterPage() {
   useEffect(() => {
     (async () => {
       const stored = loadStoredUser();
-      if (stored?.role === "admin") {
-        setAdminUser(stored);
-      } else {
-        const auth = await api.auth.judgeLogin("admin", "HQ", null);
-        setAdminUser(auth.user);
-      }
+      if (stored?.role !== "admin") return;
+      setAdminUser(stored);
       await refreshAll();
     })();
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -124,6 +121,7 @@ export default function AdminCommandCenterPage() {
   }, []);
 
   const switchScope = async (tier: AdminTier, scopeId: string | null) => {
+    if (!DEMO_AUTH || !adminUser?.isJudgeDemo) return;
     const auth = await api.auth.judgeLogin("admin", tier, scopeId);
     setAdminUser(auth.user);
     if (tier === "WARD" && scopeId) {
@@ -399,13 +397,7 @@ export default function AdminCommandCenterPage() {
           >
             PWA
           </Link>
-          <Link
-            href="/"
-            title="Switch Demo Role (/)"
-            className="flex h-9 w-9 items-center justify-center rounded-lg border border-white/10 bg-white/[0.03] font-mono text-[10px] text-zinc-400 hover:border-white/25 hover:text-white"
-          >
-            ENT
-          </Link>
+          <SignOutButton />
         </div>
       </aside>
 
@@ -432,6 +424,7 @@ export default function AdminCommandCenterPage() {
             <div className="flex items-center gap-2 rounded-lg border border-white/10 bg-[#14181f] px-2.5 py-1">
               <span className="font-mono text-[10px] text-zinc-500">SCOPE</span>
               <select
+                disabled={!DEMO_AUTH || !adminUser.isJudgeDemo}
                 value={currentScopeValue}
                 onChange={(e) => handleScopeSelect(e.target.value)}
                 className="bg-transparent font-mono text-[11px] font-medium text-amber-300 outline-none"
