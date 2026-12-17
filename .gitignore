@@ -1,0 +1,27 @@
+# Dependencies & builds
+node_modules/
+.next/
+out/
+dist/
+__pycache__/
+*.pyc
+.venv/
+venv/
+
+# AWS SAM & Amplify
+.aws-sam/
+samconfig.toml
+amplify/
+
+# Environment & secrets
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+
+# OS & IDE
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/
