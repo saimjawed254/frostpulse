@@ -90,16 +90,12 @@ def _admin_zone_scope(profile: dict, requested_zone: str | None) -> str | None:
         raise ApiError(404, "ZONE_NOT_FOUND", "Zone not found.")
     if tier == "HQ":
         return requested_zone
-    if tier == "WARD":
-        scope = profile.get("scopeId")
-        if requested_zone and requested_zone != scope:
-            raise ApiError(403, "FORBIDDEN", "Zone is outside your jurisdiction.")
-        return scope
-    shelter = get_shelter(profile.get("scopeId") or "")
-    camp_zone = shelter["zoneId"] if shelter else None
-    if requested_zone and requested_zone != camp_zone:
+    if tier == "CAMP":
+        raise ApiError(403, "FORBIDDEN", "Camp desks do not have access to ward rosters.")
+    scope = profile.get("scopeId")
+    if scope not in CATALOG or (requested_zone and requested_zone != scope):
         raise ApiError(403, "FORBIDDEN", "Zone is outside your jurisdiction.")
-    return camp_zone
+    return scope
 
 
 def _handle_get_shelters(query: dict) -> tuple[int, dict]:
@@ -117,15 +113,11 @@ def _handle_get_shelters(query: dict) -> tuple[int, dict]:
 
 def _handle_get_volunteers(profile: dict, query: dict) -> tuple[int, dict]:
     zone_id = _admin_zone_scope(profile, query.get("zoneId"))
-    if profile.get("adminTier") == "CAMP" and not zone_id:
-        return 200, {"volunteers": []}
     return 200, {"volunteers": list_volunteers(zone_id)}
 
 
 def _handle_get_members(profile: dict, query: dict) -> tuple[int, dict]:
     zone_id = _admin_zone_scope(profile, query.get("zoneId"))
-    if profile.get("adminTier") == "CAMP" and not zone_id:
-        return 200, {"members": []}
     return 200, {"members": list_member_pins(zone_id)}
 
 
@@ -288,17 +280,25 @@ def _handle_nearest_for_incident(profile: dict, incident_id: str) -> tuple[int, 
     incident = get_incident(_valid_id(incident_id))
     if not _in_admin_scope(profile, incident):
         raise ApiError(403, "FORBIDDEN", "Incident is outside your jurisdiction.")
+    tier = profile["adminTier"]
+    if tier == "CAMP":
+        shelter = get_shelter(profile["scopeId"])
+        return 200, {"volunteers": [], "shelters": [shelter] if shelter else []}
     zone = get_zone_observation(incident["zoneId"])
+    ward_scope = profile.get("scopeId") if tier == "WARD" else None
     volunteers = rank_volunteers(
         float(incident["lat"]),
         float(incident["lon"]),
-        list_volunteers(),
+        list_volunteers(ward_scope),
         exclude_user_id=incident.get("reporterId"),
         only_available=True,
         fog_warning=bool(zone.get("fogWarning")),
     )
-    shelters = rank_shelters(float(incident["lat"]), float(incident["lon"]), list_shelters())
-    return 200, {"volunteers": volunteers, "shelters": shelters}
+    shelters = [item for item in list_shelters() if not ward_scope or item["zoneId"] == ward_scope]
+    return 200, {
+        "volunteers": volunteers,
+        "shelters": rank_shelters(float(incident["lat"]), float(incident["lon"]), shelters),
+    }
 
 
 def _handle_assign_incident(profile: dict, incident_id: str, data: dict, now: datetime) -> tuple[int, dict]:
@@ -335,10 +335,8 @@ def _handle_assign_incident(profile: dict, incident_id: str, data: dict, now: da
         if incident.get("status") not in ("OPEN", "RINGING_500M", "ESCALATED_2KM"):
             raise ApiError(409, "ALREADY_ASSIGNED", "Another responder already accepted this incident.")
     elif role == "admin":
-        tier = profile.get("adminTier")
-        if tier == "CAMP":
-            raise ApiError(403, "FORBIDDEN", "Camp desks cannot dispatch responders.")
-        if tier == "WARD" and incident.get("zoneId") != profile.get("scopeId"):
+        tier = _authorize_admin(profile, "HQ", "WARD")
+        if tier == "WARD" and not _in_admin_scope(profile, incident):
             raise ApiError(403, "FORBIDDEN", "Incident is outside your ward jurisdiction.")
         if tier == "HQ" and not incident.get("hqBackupRequested"):
             raise ApiError(403, "FORBIDDEN", "HQ dispatch requires a Ward or Camp backup request.")
@@ -348,6 +346,10 @@ def _handle_assign_incident(profile: dict, incident_id: str, data: dict, now: da
     volunteer = profile if volunteer_id == profile["userId"] else get_profile(volunteer_id)
     if not volunteer or volunteer.get("role") != "member":
         raise ApiError(404, "VOLUNTEER_NOT_FOUND", "Responder not found.")
+
+    ward_dispatch = role == "admin" and profile.get("adminTier") == "WARD"
+    if ward_dispatch and volunteer.get("zoneId") != profile["scopeId"]:
+        raise ApiError(403, "FORBIDDEN", "Responder is outside your ward jurisdiction.")
 
     dist_m = haversine_m(
         float(incident["lat"]),
@@ -362,6 +364,8 @@ def _handle_assign_incident(profile: dict, incident_id: str, data: dict, now: da
         shelter = get_shelter(target_shelter_id)
         if not shelter:
             raise ApiError(404, "SHELTER_NOT_FOUND", "Target shelter not found.")
+        if ward_dispatch and shelter.get("zoneId") != profile["scopeId"]:
+            raise ApiError(403, "FORBIDDEN", "Target shelter is outside your ward jurisdiction.")
 
     step_fn = dict(incident.get("stepFunction") or {})
     if step_fn:
@@ -431,12 +435,10 @@ def _handle_update_status(profile: dict, incident_id: str, data: dict, now: date
         if assigned_id != profile["userId"]:
             raise ApiError(403, "FORBIDDEN", "Only the assigned responder can update this incident.")
     elif role == "admin":
-        tier = profile.get("adminTier")
-        if tier == "CAMP":
-            raise ApiError(403, "FORBIDDEN", "Use the camp handoff endpoint for camp status updates.")
-        if tier == "WARD" and incident.get("zoneId") != profile.get("scopeId"):
+        tier = _authorize_admin(profile, "HQ", "WARD")
+        if tier == "WARD" and not _in_admin_scope(profile, incident):
             raise ApiError(403, "FORBIDDEN", "Incident is outside your ward jurisdiction.")
-        if tier == "HQ" and not incident.get("hqBackupRequested") and new_status != "RESOLVED":
+        if tier == "HQ" and not incident.get("hqBackupRequested"):
             raise ApiError(403, "FORBIDDEN", "HQ status updates require an active backup request.")
     else:
         raise ApiError(403, "FORBIDDEN", "Your account cannot perform this action.")
@@ -470,8 +472,11 @@ def _handle_camp_status(profile: dict, incident_id: str, data: dict, now: dateti
         raise ApiError(403, "FORBIDDEN", "Incident is not assigned to your relief camp.")
 
     camp_status = data.get("campStatus")
-    if camp_status not in ("PREPARING", "HANDED_OVER", "ARRIVED"):
+    previous_state = {"PREPARING": "NOTIFIED", "HANDED_OVER": "PREPARING", "ARRIVED": "HANDED_OVER"}
+    if not isinstance(camp_status, str) or camp_status not in previous_state:
         raise invalid("campStatus")
+    if incident.get("status") in ("RESOLVED", "DECLINED") or incident.get("campStatus") != previous_state[camp_status]:
+        raise ApiError(409, "INVALID_TRANSITION", "Handoffs must progress in order on an open incident.")
     note = ""
     if data.get("note") is not None:
         note = string(data, "note", 500, 0).strip()
@@ -485,8 +490,13 @@ def _handle_camp_status(profile: dict, incident_id: str, data: dict, now: dateti
     updated = update_incident_fields(
         incident["incidentId"],
         {"campStatus": camp_status, "timeline": timeline},
-        condition_expression="targetShelterId = :camp",
-        extra_values={":camp": profile["scopeId"]},
+        condition_expression="targetShelterId = :camp AND campStatus = :previous AND #st = :observedStatus",
+        extra_names={"#st": "status"},
+        extra_values={
+            ":camp": profile["scopeId"],
+            ":previous": previous_state[camp_status],
+            ":observedStatus": incident["status"],
+        },
     )
     emit_event("INCIDENT_UPDATED", updated, zone_id=updated["zoneId"], now=now)
     return 200, {"incident": updated}

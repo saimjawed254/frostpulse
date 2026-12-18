@@ -35,6 +35,19 @@ import {
   type Zone,
 } from "@/types/frostpulse";
 
+const COMMAND_DATA_READY = !LIVE_ENDPOINTS.auth ||
+  (LIVE_ENDPOINTS.zones && LIVE_ENDPOINTS.incidents);
+
+function isOpenIncident(incident: Incident) {
+  return incident.status !== "RESOLVED" && incident.status !== "DECLINED";
+}
+
+const nextCampStatus: Partial<Record<CampStatus, CampStatus>> = {
+  NOTIFIED: "PREPARING",
+  PREPARING: "HANDED_OVER",
+  HANDED_OVER: "ARRIVED",
+};
+
 type NavSection = "LIVE" | "TREE" | "SERVICES" | "CHECKINS";
 
 export default function AdminCommandCenterPage() {
@@ -71,89 +84,104 @@ export default function AdminCommandCenterPage() {
   const [actionToast, setActionToast] = useState<string | null>(null);
   const [busy, setBusy] = useState<boolean>(false);
 
-  const refreshAll = useCallback(async () => {
-    const [gridRes, sList, vList, mList, incAll, chkList, brList] = await Promise.all([
-      api.zones.liveGrid(),
-      api.shelters.list(),
-      api.volunteers.list(),
-      api.members.list(),
-      api.incidents.list("ALL"),
-      api.checkins.list(),
-      api.broadcasts.list(),
-    ]);
-    setZones(gridRes.zones);
-    setWeatherGrid(gridRes.gridPoints);
-    setShelters(sList);
-    setVolunteers(vList);
-    setMembers(mList);
-    setAllIncidents(incAll);
-    setCheckins(chkList);
-    setBroadcasts(brList);
+  const [loadError, setLoadError] = useState(false);
+  const [matchError, setMatchError] = useState(false);
+  const [matchRetry, setMatchRetry] = useState(0);
+  const refreshInFlight = useRef<Promise<void> | null>(null);
+  const campDesk = adminUser?.adminTier === "CAMP";
 
-    const activeOnly = incAll.filter((i) => i.status !== "RESOLVED");
-    if (selectedIncidentId) {
-      const stillExists = incAll.some((i) => i.incidentId === selectedIncidentId);
-      if (stillExists) {
-        const near = await api.incidents.nearest(selectedIncidentId);
-        setNearestVols(near.volunteers);
-        setNearestShelters(near.shelters);
-      } else {
-        setSelectedIncidentId(null);
+  const refreshAll = useCallback(() => {
+    if (!adminUser || !COMMAND_DATA_READY) return;
+    if (refreshInFlight.current) return refreshInFlight.current;
+    const pending = (async () => {
+      try {
+        const [gridRes, sList, vList, mList, incAll, chkList, brList] = await Promise.all([
+          api.zones.liveGrid(),
+          api.shelters.list(),
+          campDesk ? [] : api.volunteers.list(),
+          campDesk ? [] : api.members.list(),
+          api.incidents.list("ALL"),
+          campDesk ? [] : api.checkins.list(),
+          api.broadcasts.list(),
+        ]);
+        setZones(gridRes.zones);
+        setWeatherGrid(gridRes.gridPoints);
+        setShelters(sList);
+        setVolunteers(vList.filter((item) => isInJurisdiction(item, adminUser)));
+        setMembers(mList.filter((item) => isInJurisdiction(item, adminUser)));
+        setAllIncidents(incAll.filter((incident) => isInJurisdiction({
+          zoneId: incident.zoneId, targetShelterId: incident.targetShelterId ?? undefined,
+        }, adminUser)));
+        setCheckins(chkList.filter((item) => isInJurisdiction(item, adminUser)));
+        setBroadcasts(brList.filter((alert) => !alert.zoneId ||
+          isInJurisdiction({ zoneId: alert.zoneId }, adminUser)));
+        setLoadError(false);
+      } catch {
+        setLoadError(true);
       }
-    } else if (activeOnly.length > 0) {
-      const first = activeOnly[0];
-      setSelectedIncidentId(first.incidentId);
-      setExpandedWarningId(first.incidentId);
-      const near = await api.incidents.nearest(first.incidentId);
-      setNearestVols(near.volunteers);
-      setNearestShelters(near.shelters);
-    }
-  }, [selectedIncidentId]);
+    })().finally(() => { refreshInFlight.current = null; });
+    refreshInFlight.current = pending;
+    return pending;
+  }, [adminUser, campDesk]);
 
   useEffect(() => {
-    (async () => {
-      const stored = loadStoredUser();
-      if (stored?.role !== "admin") return;
-      setAdminUser(stored);
-      await refreshAll();
-    })();
-    // eslint-disable-next-line react-hooks/exhaustive-deps
+    const stored = loadStoredUser();
+    if (stored?.role === "admin") setAdminUser(stored);
   }, []);
 
   useEffect(() => {
-    if (!adminUser) return;
+    if (!adminUser || !COMMAND_DATA_READY) return;
+    void refreshAll();
     return connectRealtime(
       { userId: adminUser.userId, role: "admin" },
-      (ev) => {
-        if (ev.event === "SOS_CREATED") {
-          setActionToast("New SOS alert detected on command grid");
-        } else if (ev.event === "ESCALATION_2KM") {
-          setActionToast("SOS escalated to 2 km community net");
-        } else if (ev.event === "CAMP_TASK_ASSIGNED") {
-          setActionToast("Incoming shelter handoff assigned");
-        } else if (ev.event === "BROADCAST_ALERT") {
-          setActionToast("City cold-wave advisory broadcast received");
-        }
-        refreshAll();
-      },
-      refreshAll
+      () => { void refreshAll(); },
+      () => { void refreshAll(); }
     );
   }, [adminUser, refreshAll]);
 
-  const selectIncident = useCallback(async (inc: Incident, toggleDropdown = false) => {
+  const selectedIsOpen = allIncidents.some((item) =>
+    item.incidentId === selectedIncidentId && isOpenIncident(item));
+  useEffect(() => {
+    if (!adminUser || !selectedIncidentId || !selectedIsOpen || campDesk) return;
+    let active = true;
+    api.incidents.nearest(selectedIncidentId).then((near) => {
+      if (!active) return;
+      setNearestVols(near.volunteers.filter((item) => isInJurisdiction(item, adminUser)));
+      setNearestShelters(near.shelters.filter((item) => isInJurisdiction(item, adminUser)));
+      setMatchError(false);
+    }).catch(() => {
+      if (active) setMatchError(true);
+    });
+    return () => { active = false; };
+  }, [adminUser, selectedIncidentId, selectedIsOpen, campDesk, matchRetry]);
+
+  const selectIncident = useCallback((inc: Incident, toggleDropdown = false) => {
+    if (inc.incidentId !== selectedIncidentId) {
+      setNearestVols([]);
+      setNearestShelters([]);
+      setMatchError(false);
+    }
     setSelectedIncidentId(inc.incidentId);
     setExpandedWarningId((prev) =>
       toggleDropdown && prev === inc.incidentId ? null : inc.incidentId
     );
     setFocusCoords({ lat: inc.lat, lon: inc.lon, zoom: 13.2 });
-    const near = await api.incidents.nearest(inc.incidentId);
-    setNearestVols(near.volunteers);
-    setNearestShelters(near.shelters);
-  }, []);
+  }, [selectedIncidentId]);
 
   const switchScope = async (tier: AdminTier, scopeId: string | null) => {
     if (!DEMO_AUTH || !adminUser?.isJudgeDemo) return;
     const auth = await api.auth.judgeLogin("admin", tier, scopeId);
+    await refreshInFlight.current;
+    setAllIncidents([]);
+    setVolunteers([]);
+    setMembers([]);
+    setCheckins([]);
+    setBroadcasts([]);
+    setSelectedIncidentId(null);
+    setExpandedWarningId(null);
+    setNearestVols([]);
+    setNearestShelters([]);
+    setMatchError(false);
     setAdminUser(auth.user);
     if (tier === "WARD" && scopeId) {
       const z = zones.find((x) => x.zoneId === scopeId);
@@ -168,7 +196,7 @@ export default function AdminCommandCenterPage() {
   };
 
   const activeIncidents = useMemo(
-    () => allIncidents.filter((i) => i.status !== "RESOLVED"),
+    () => allIncidents.filter(isOpenIncident),
     [allIncidents]
   );
 
@@ -180,6 +208,7 @@ export default function AdminCommandCenterPage() {
   const canAssignIncident = useCallback(
     (inc: Incident): { allowed: boolean; reason: string } => {
       if (!adminUser) return { allowed: false, reason: "Loading..." };
+      if (!isOpenIncident(inc)) return { allowed: false, reason: "This incident is closed." };
       if (adminUser.adminTier === "CAMP") {
         return {
           allowed: false,
@@ -195,7 +224,7 @@ export default function AdminCommandCenterPage() {
           reason: "Subsidiarity: Ward Officer owns local dispatch unless backup is requested.",
         };
       }
-      if (inc.zoneId !== adminUser.scopeId) {
+      if (adminUser.adminTier !== "WARD" || !adminUser.scopeId || inc.zoneId !== adminUser.scopeId) {
         return { allowed: false, reason: "Outside your ward jurisdiction." };
       }
       return { allowed: true, reason: "Ward Officer authorized for local dispatch" };
@@ -206,13 +235,13 @@ export default function AdminCommandCenterPage() {
   const canConfirmCampHandoff = useCallback(
     (inc: Incident): boolean => {
       if (!adminUser || adminUser.adminTier !== "CAMP") return false;
-      return inc.targetShelterId === adminUser.scopeId;
+      return Boolean(adminUser.scopeId && inc.targetShelterId === adminUser.scopeId && isOpenIncident(inc));
     },
     [adminUser]
   );
 
   const handleAssign = async (vol: NearestVolunteer) => {
-    if (!selectedIncident) return;
+    if (!selectedIncident || !canAssignIncident(selectedIncident).allowed) return;
     setBusy(true);
     try {
       const targetShelterId = nearestShelters[0]?.shelterId ?? null;
@@ -226,13 +255,16 @@ export default function AdminCommandCenterPage() {
       });
       setActionToast(`Dispatched ${vol.name} (${vol.distanceM}m) to ${selectedIncident.reporterName}`);
       await refreshAll();
+    } catch (error) {
+      setActionToast(error instanceof Error ? error.message : "Unable to complete the incident action.");
     } finally {
       setBusy(false);
     }
   };
 
   const handleResolveIncident = async (incidentId: string) => {
-    if (!adminUser) return;
+    const incident = allIncidents.find((item) => item.incidentId === incidentId);
+    if (!adminUser || !incident || !canAssignIncident(incident).allowed) return;
     setBusy(true);
     try {
       await api.incidents.updateStatus(incidentId, {
@@ -242,6 +274,8 @@ export default function AdminCommandCenterPage() {
       });
       setActionToast(`Service ${incidentId} marked completed`);
       await refreshAll();
+    } catch (error) {
+      setActionToast(error instanceof Error ? error.message : "Unable to complete the incident action.");
     } finally {
       setBusy(false);
     }
@@ -252,10 +286,12 @@ export default function AdminCommandCenterPage() {
     try {
       await api.incidents.requestBackup(
         incidentId,
-        `Ward ${zoneName} requested cross-ward HQ backup`
+        `${campDesk ? "Camp desk" : "Ward coordinator"} in ${zoneName} requested HQ backup`
       );
       setActionToast(`Escalated ${incidentId} to HQ Command`);
       await refreshAll();
+    } catch (error) {
+      setActionToast(error instanceof Error ? error.message : "Unable to complete the incident action.");
     } finally {
       setBusy(false);
     }
@@ -267,6 +303,8 @@ export default function AdminCommandCenterPage() {
       await api.incidents.updateCampStatus(incidentId, { campStatus });
       setActionToast(`Shelter handoff updated -> ${campStatus}`);
       await refreshAll();
+    } catch (error) {
+      setActionToast(error instanceof Error ? error.message : "Unable to complete the incident action.");
     } finally {
       setBusy(false);
     }
@@ -276,7 +314,7 @@ export default function AdminCommandCenterPage() {
     setBusy(true);
     try {
       const res = await api.checkins.trigger(zoneId);
-      setActionToast(`Triggered ${res.triggeredCount} voice/SMS senior check-in(s)`);
+      setActionToast(`${res.triggeredCount} senior check-in(s) created`);
       await refreshAll();
     } catch (error) {
       setActionToast(error instanceof Error ? error.message : "Unable to complete the weather action.");
@@ -335,7 +373,7 @@ export default function AdminCommandCenterPage() {
         severity: advSeverity,
       });
       setAdvMessage("");
-      setActionToast("Advisory broadcast sent to all Citizen PWAs");
+      setActionToast("Advisory published");
       setShowSimModal(false);
       await refreshAll();
     } catch (error) {
@@ -392,7 +430,7 @@ export default function AdminCommandCenterPage() {
   }, [urgentSosCalls]);
 
   const activeEmergency =
-    selectedIncident && selectedIncident.type !== "UNHOUSED"
+    selectedIncident && isOpenIncident(selectedIncident) && selectedIncident.type !== "UNHOUSED"
       ? selectedIncident
       : prioritizedEmergencies[0] ?? null;
   const emergencyIdx = activeEmergency
@@ -419,7 +457,7 @@ export default function AdminCommandCenterPage() {
       .sort((a, b) => Number(a.status === "RESOLVED") - Number(b.status === "RESOLVED"));
   }, [allIncidents, searchQuery]);
 
-  const ongoingCount = serviceOps.filter((i) => i.status !== "RESOLVED").length;
+  const ongoingCount = serviceOps.filter(isOpenIncident).length;
   const completedCount = serviceOps.filter((i) => i.status === "RESOLVED").length;
 
   // Dynamic rescue funnel metrics (Card 1 Row 1)
@@ -440,16 +478,20 @@ export default function AdminCommandCenterPage() {
   const coldestZone = sortedZones[0] ?? null;
   const minFogM = zones.length ? Math.min(...zones.map((z) => z.visibilityM)) : 1200;
 
-  const totalOpenBeds = shelters.reduce((acc, s) => acc + s.bedsOpen, 0);
-  const totalBedsCap = shelters.reduce((acc, s) => acc + s.bedsTotal, 0);
+  const scopedShelters = useMemo(
+    () => shelters.filter((shelter) => isInJurisdiction(shelter, adminUser)),
+    [shelters, adminUser]
+  );
+  const totalOpenBeds = scopedShelters.reduce((acc, s) => acc + s.bedsOpen, 0);
+  const totalBedsCap = scopedShelters.reduce((acc, s) => acc + s.bedsTotal, 0);
   const bedReadyPct = totalBedsCap ? Math.round((totalOpenBeds / totalBedsCap) * 100) : 0;
-  const totalBlankets = shelters.reduce((acc, s) => acc + s.blanketsOpen, 0);
+  const totalBlankets = scopedShelters.reduce((acc, s) => acc + s.blanketsOpen, 0);
   const sortedShelters = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
-    return [...shelters]
+    return scopedShelters
       .filter((s) => !q || s.name.toLowerCase().includes(q) || s.address.toLowerCase().includes(q))
       .sort((a, b) => a.bedsOpen / Math.max(1, a.bedsTotal) - b.bedsOpen / Math.max(1, b.bedsTotal));
-  }, [shelters, searchQuery]);
+  }, [scopedShelters, searchQuery]);
   const hasSim = zones.some((z) => z.isSimulated);
 
   // Auto-scaled SVG thermal curve across all Delhi zones (dynamic min-max window)
@@ -468,6 +510,15 @@ export default function AdminCommandCenterPage() {
     sparkPoints.length > 1
       ? sparkPoints.map((p, i) => `${i === 0 ? "M" : "L"} ${p.x} ${p.y}`).join(" ")
       : "";
+
+  if (adminUser && !COMMAND_DATA_READY) {
+    return (
+      <main className="grid min-h-screen place-content-center gap-4 p-6 text-slate-200">
+        <p role="alert">The live Command Center requires Weather Shield and SOS Dispatch to be enabled.</p>
+        <SignOutButton />
+      </main>
+    );
+  }
 
   if (!adminUser) {
     return (
@@ -490,6 +541,17 @@ export default function AdminCommandCenterPage() {
 
   return (
     <div className="relative h-screen w-screen overflow-hidden bg-[#08182d] text-slate-100 select-none">
+      {(loadError || matchError) && (
+        <div role="alert" className="fixed bottom-4 left-1/2 z-[60] -translate-x-1/2 rounded-xl bg-slate-950 px-4 py-2 text-sm text-amber-200">
+          {loadError ? <>Command data could not be refreshed. <button className="underline" onClick={refreshAll}>Retry</button></> :
+            <>Responder matches could not be loaded. <button className="underline" onClick={() => setMatchRetry((value) => value + 1)}>Retry</button></>}
+        </div>
+      )}
+      {actionToast && (
+        <div role="status" className="fixed bottom-16 left-1/2 z-[60] -translate-x-1/2 rounded-xl bg-slate-950 px-4 py-2 text-sm text-sky-100">
+          {actionToast} <button className="underline" onClick={() => setActionToast(null)}>Dismiss</button>
+        </div>
+      )}
       {/* FULL-BLEED BACKGROUND BLUEPRINT MAP */}
       <div className="fixed inset-0 z-0">
         <DelhiTacticalMap
@@ -555,16 +617,18 @@ export default function AdminCommandCenterPage() {
               >
                 Services Log
               </button>
-              <button
-                type="button"
-                onClick={() => {
-                  setActiveNav("CHECKINS");
-                  setShowCheckinsModal(true);
-                }}
-                className="rounded-full px-3.5 py-1.5 text-[13px] font-normal text-white/65 transition hover:text-white"
-              >
-                Outreach
-              </button>
+              {!campDesk && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setActiveNav("CHECKINS");
+                    setShowCheckinsModal(true);
+                  }}
+                  className="rounded-full px-3.5 py-1.5 text-[13px] font-normal text-white/65 transition hover:text-white"
+                >
+                  Outreach
+                </button>
+              )}
               <Link
                 href="/app"
                 className="rounded-full px-3.5 py-1.5 text-[13px] font-normal text-white/65 transition hover:text-white"
@@ -588,7 +652,7 @@ export default function AdminCommandCenterPage() {
               </svg>
             </div>
 
-            {hasSim && (
+            {hasSim && adminUser.adminTier === "HQ" && (
               <button
                 type="button"
                 disabled={busy}
@@ -599,15 +663,17 @@ export default function AdminCommandCenterPage() {
               </button>
             )}
 
-            <button
-              type="button"
-              onClick={() => setShowSimModal(true)}
-              title="Cold-Snap Simulator & Advisories"
-              className="flex h-8 items-center gap-1.5 rounded-full bg-white/[0.06] px-3 text-xs font-normal text-white/90 backdrop-blur-md transition hover:bg-white/15"
-            >
-              <span className="h-1.5 w-1.5 rounded-full bg-amber-400" />
-              Simulate
-            </button>
+            {!campDesk && (
+              <button
+                type="button"
+                onClick={() => setShowSimModal(true)}
+                title="Cold-Snap Simulator & Advisories"
+                className="flex h-8 items-center gap-1.5 rounded-full bg-white/[0.06] px-3 text-xs font-normal text-white/90 backdrop-blur-md transition hover:bg-white/15"
+              >
+                <span className="h-1.5 w-1.5 rounded-full bg-amber-400" />
+                {adminUser.adminTier === "HQ" ? "Simulate" : "Advisories"}
+              </button>
+            )}
 
             <button
               type="button"
@@ -861,11 +927,6 @@ export default function AdminCommandCenterPage() {
                       </select>
                     </div>
 
-                    {actionToast && (
-                      <div className="fp-glass pointer-events-auto w-fit rounded-xl px-3 py-1.5 text-xs font-light text-sky-100/90">
-                        {actionToast}
-                      </div>
-                    )}
                   </div>
                 </div>
 
@@ -1205,9 +1266,8 @@ export default function AdminCommandCenterPage() {
                                     </button>
                                   )}
 
-                                  {adminUser.adminTier === "WARD" &&
-                                    inc.zoneId === adminUser.scopeId &&
-                                    !inc.hqBackupRequested && (
+                                  {(adminUser.adminTier === "WARD" || campDesk) &&
+                                    inScope && !inc.hqBackupRequested && (
                                       <button
                                         type="button"
                                         disabled={busy}
@@ -1285,7 +1345,7 @@ export default function AdminCommandCenterPage() {
                   <div className="fp-scroll flex min-h-0 flex-1 flex-col gap-2 overflow-y-auto">
                     {broadcasts.length === 0 ? (
                       <p className="py-8 text-center text-xs font-light text-white/50">
-                        No live broadcasts yet. Use Simulate to issue one.
+                        No advisories in your jurisdiction.
                       </p>
                     ) : (
                       broadcasts.map((br) => (
@@ -1405,7 +1465,7 @@ export default function AdminCommandCenterPage() {
                     </p>
                   ) : (
                     serviceOps.map((inc) => {
-                      const canAct = canConfirmCampHandoff(inc);
+                      const nextStatus = canConfirmCampHandoff(inc) ? nextCampStatus[inc.campStatus] : undefined;
                       const isDone = inc.status === "RESOLVED";
                       return (
                         <div
@@ -1424,27 +1484,19 @@ export default function AdminCommandCenterPage() {
                             </p>
                           </div>
 
-                          {canAct ? (
-                            <div
-                              className="ml-2 flex shrink-0 gap-1"
-                              onClick={(e) => e.stopPropagation()}
+                          {nextStatus ? (
+                            <button
+                              type="button"
+                              disabled={busy}
+                              onClick={(event) => {
+                                event.stopPropagation();
+                                handleCampStatus(inc.incidentId, nextStatus);
+                              }}
+                              className="ml-2 shrink-0 rounded-md bg-white/10 px-2 py-1 text-[10px] text-white/80 hover:bg-white/20"
                             >
-                              {(["PREPARING", "HANDED_OVER", "ARRIVED"] as CampStatus[]).map((st) => (
-                                <button
-                                  key={st}
-                                  type="button"
-                                  disabled={busy}
-                                  onClick={() => handleCampStatus(inc.incidentId, st)}
-                                  className={`rounded-md px-1.5 py-0.5 text-[9px] ${
-                                    inc.campStatus === st
-                                      ? "bg-emerald-400 font-medium text-slate-950"
-                                      : "bg-white/10 text-white/80 hover:bg-white/20"
-                                  }`}
-                                >
-                                  {st === "HANDED_OVER" ? "Hand" : st.slice(0, 4)}
-                                </button>
-                              ))}
-                            </div>
+                              {nextStatus === "PREPARING" ? "Start preparation" :
+                                nextStatus === "HANDED_OVER" ? "Confirm handoff" : "Confirm arrival"}
+                            </button>
                           ) : (
                             <span
                               className={`ml-2 shrink-0 rounded-md px-2 py-0.5 text-[9.5px] font-normal ${
@@ -1512,6 +1564,7 @@ export default function AdminCommandCenterPage() {
       {showServicesModal && (
         <ServicesLogModal
           incidents={serviceOps}
+          canMarkCompleted={(incident) => canAssignIncident(incident).allowed}
           busy={busy}
           onClose={() => setShowServicesModal(false)}
           onLocateIncident={(inc) => {
@@ -1523,7 +1576,7 @@ export default function AdminCommandCenterPage() {
       )}
 
       {/* MODAL 3: ACTION-TIERED PROACTIVE OUTREACH & FAMILY ESCALATION */}
-      {showCheckinsModal && (
+      {showCheckinsModal && !campDesk && (
         <div
           className="fixed inset-0 z-50 flex items-center justify-center bg-[#030a17]/75 p-6 backdrop-blur-md"
           onClick={() => setShowCheckinsModal(false)}
@@ -1538,7 +1591,7 @@ export default function AdminCommandCenterPage() {
                   Proactive Cold-Snap Outreach (Opt-In + Trusted Contact Tier)
                 </h3>
                 <p className="text-xs font-light text-white/55">
-                  Unanswered calls route to registered family contacts first ({trustedContactAlerted}); only explicit runner requests ({needRunnerCount}) page responders.
+                  {trustedContactAlerted} check-ins pending · {needRunnerCount} runner requests
                 </p>
               </div>
               <button
@@ -1613,7 +1666,7 @@ export default function AdminCommandCenterPage() {
       {/* MODAL 3B: NIGHT SHELTERS & 24×7 CLINICS RESOURCE GRID */}
       {showSheltersModal && (
         <ShelterCapacityModal
-          shelters={shelters}
+          shelters={scopedShelters}
           zones={zones}
           onClose={() => setShowSheltersModal(false)}
           onLocateShelter={(s) => {
@@ -1624,7 +1677,7 @@ export default function AdminCommandCenterPage() {
       )}
 
       {/* MODAL 4: COLD-SNAP SIMULATOR & BROADCAST */}
-      {showSimModal && (
+      {showSimModal && !campDesk && (
         <div
           className="fixed inset-0 z-50 flex items-center justify-center bg-[#030a17]/75 p-6 backdrop-blur-md"
           onClick={() => setShowSimModal(false)}

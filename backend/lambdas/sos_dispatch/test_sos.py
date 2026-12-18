@@ -150,6 +150,10 @@ class MemoryTable:
         if "#st = :ringing" in cond and row.get("status") != values.get(":ringing"):
             from botocore.exceptions import ClientError
             raise ClientError({"Error": {"Code": "ConditionalCheckFailedException"}}, "UpdateItem")
+        if "campStatus = :previous" in cond and (
+            row.get("campStatus") != values.get(":previous") or row.get("status") != values.get(":observedStatus")
+        ):
+            raise ClientError({"Error": {"Code": "ConditionalCheckFailedException"}}, "UpdateItem")
         if "targetShelterId = :camp" in cond and row.get("targetShelterId") != values.get(":camp"):
             from botocore.exceptions import ClientError
             raise ClientError({"Error": {"Code": "ConditionalCheckFailedException"}}, "UpdateItem")
@@ -329,6 +333,14 @@ class SosDispatchTest(unittest.TestCase):
         st_bad_camp, _ = self._call(_api_event("PATCH /incidents/{id}/camp-status", user_id="adm_other_camp",
                                                path_params={"id": inc_id}, body={"campStatus": "PREPARING"}))
         self.assertEqual(st_bad_camp, 403)
+        for camp_status, expected_status in (
+            ("HANDED_OVER", 409),
+            ("PREPARING", 200),
+            ("PREPARING", 409),
+        ):
+            result, _ = self._call(_api_event("PATCH /incidents/{id}/camp-status", user_id="adm_camp",
+                                              path_params={"id": inc_id}, body={"campStatus": camp_status}))
+            self.assertEqual(result, expected_status)
         st_camp, camp_body = self._call(_api_event("PATCH /incidents/{id}/camp-status", user_id="adm_camp",
                                                    path_params={"id": inc_id}, body={"campStatus": "HANDED_OVER"}))
         self.assertEqual(st_camp, 200)
@@ -340,6 +352,39 @@ class SosDispatchTest(unittest.TestCase):
         self.assertEqual(st_res, 200)
         self.assertEqual(res_body["incident"]["status"], "RESOLVED")
         self.assertTrue(self.db.users.rows["usr_aarav"]["available"])
+
+    def test_command_center_rosters_fail_closed_outside_admin_jurisdiction(self):
+        for route, key in (("GET /members", "members"), ("GET /volunteers", "volunteers")):
+            with self.subTest(route=route):
+                code, response = self._call(_api_event(route, user_id="adm_ward"))
+                self.assertEqual(code, 200)
+                self.assertTrue(response[key])
+                self.assertTrue(all(item["zoneId"] == ZONE_ID for item in response[key]))
+                for account, query in (
+                    ("adm_camp", {}),
+                    ("usr_aarav", {}),
+                    ("adm_ward", {"zoneId": OTHER_ZONE_ID}),
+                ):
+                    code, _ = self._call(_api_event(route, user_id=account, query=query))
+                    self.assertEqual(code, 403)
+
+    def test_command_center_blocks_cross_ward_dispatch_and_hq_resolution_without_backup(self):
+        _, response = self._call(_api_event("POST /sos", user_id="usr_ramesh", body={
+            "lat": 28.7295, "lon": 77.1642, "symptomNotes": "Fall",
+        }))
+        path = {"id": response["incident"]["incidentId"]}
+
+        code, matches = self._call(_api_event("GET /incidents/{id}/nearest", user_id="adm_ward", path_params=path))
+        self.assertEqual(code, 200)
+        self.assertEqual([item["userId"] for item in matches["volunteers"]], ["usr_aarav"])
+        self.assertTrue(all(item["zoneId"] == ZONE_ID for item in matches["shelters"]))
+
+        code, _ = self._call(_api_event("PATCH /incidents/{id}/assign", user_id="adm_ward", path_params=path,
+                                        body={"volunteerId": "usr_rohit"}))
+        self.assertEqual(code, 403)
+        code, _ = self._call(_api_event("PATCH /incidents/{id}/status", user_id="adm_hq", path_params=path,
+                                        body={"status": "RESOLVED"}))
+        self.assertEqual(code, 403)
 
     def test_incidents_feed_includes_med_check_and_excludes_weather_records(self):
         st, body = self._call(_api_event("GET /incidents", user_id="adm_hq", query={"status": "ACTIVE"}))
