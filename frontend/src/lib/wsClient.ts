@@ -1,3 +1,4 @@
+import { loadAccessToken } from "@/lib/apiClient";
 import { subscribeMockBus } from "@/lib/mockStore";
 import type { WsEnvelope } from "@/types/frostpulse";
 
@@ -26,7 +27,12 @@ export function connectRealtime(
   const openSocket = () => {
     if (closed || !(WS_URL.startsWith("wss://") || WS_URL.startsWith("ws://"))) return;
     try {
-      const url = `${WS_URL}?userId=${encodeURIComponent(params.userId)}&role=${encodeURIComponent(params.role)}`;
+      const accessToken = loadAccessToken();
+      const accessParam =
+        accessToken && !accessToken.startsWith("mock-")
+          ? `&accessToken=${encodeURIComponent(accessToken)}`
+          : "";
+      const url = `${WS_URL}?userId=${encodeURIComponent(params.userId)}&role=${encodeURIComponent(params.role)}${accessParam}`;
       const socket = new WebSocket(url);
       ws = socket;
 

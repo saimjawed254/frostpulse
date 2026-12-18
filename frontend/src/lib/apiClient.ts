@@ -61,6 +61,7 @@ export const LIVE_ENDPOINTS = {
 export const DEMO_AUTH = DEFAULT_MOCK && process.env.NEXT_PUBLIC_ENABLE_JUDGE_DEMO !== "false";
 
 const STORAGE_TOKEN_KEY = "frostpulse_tab_id_token";
+const STORAGE_ACCESS_KEY = "frostpulse_tab_access_token";
 const STORAGE_USER_KEY = "frostpulse_tab_user";
 const REFRESH_KEY = "frostpulse_tab_refresh";
 type SessionProfile = Pick<AuthResponse, "user" | "nextRoute">;
@@ -106,9 +107,12 @@ async function sessionRequest<T>(path: string, init?: RequestInit): Promise<T> {
     if (sessionStorage.getItem(REFRESH_KEY) !== refreshToken) throw error;
     if (sessionStorage.getItem(STORAGE_TOKEN_KEY) === previous) {
       refreshing ??= post<Omit<AuthTokens, "refreshToken">>("/auth/refresh", { refreshToken, userId })
-        .then(({ idToken }) => {
+        .then(({ idToken, accessToken }) => {
           if (sessionStorage.getItem(REFRESH_KEY) === refreshToken) {
             sessionStorage.setItem(STORAGE_TOKEN_KEY, idToken);
+            if (accessToken) {
+              sessionStorage.setItem(STORAGE_ACCESS_KEY, accessToken);
+            }
           }
         })
         .finally(() => { refreshing = undefined; });
@@ -121,9 +125,17 @@ async function sessionRequest<T>(path: string, init?: RequestInit): Promise<T> {
 
 export function saveSession(auth: AuthResponse) {
   sessionStorage.setItem(STORAGE_TOKEN_KEY, auth.tokens.idToken);
+  if (auth.tokens.accessToken) {
+    sessionStorage.setItem(STORAGE_ACCESS_KEY, auth.tokens.accessToken);
+  }
   sessionStorage.setItem(STORAGE_USER_KEY, JSON.stringify(auth.user));
   if (auth.user.isJudgeDemo) sessionStorage.removeItem(REFRESH_KEY);
   else sessionStorage.setItem(REFRESH_KEY, auth.tokens.refreshToken);
+}
+
+export function loadAccessToken(): string | null {
+  if (typeof window === "undefined") return null;
+  return sessionStorage.getItem(STORAGE_ACCESS_KEY);
 }
 
 export function loadStoredUser(): UserProfile | null {
@@ -139,6 +151,7 @@ export function loadStoredUser(): UserProfile | null {
 export function clearSession() {
   if (typeof window === "undefined") return;
   sessionStorage.removeItem(STORAGE_TOKEN_KEY);
+  sessionStorage.removeItem(STORAGE_ACCESS_KEY);
   sessionStorage.removeItem(STORAGE_USER_KEY);
   sessionStorage.removeItem(REFRESH_KEY);
 }

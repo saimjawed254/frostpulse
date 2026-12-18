@@ -1,9 +1,19 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
-import { ShieldAlert, Snowflake, UserCheck, Users } from "lucide-react";
+import gsap from "gsap";
+import { ScrollTrigger } from "gsap/ScrollTrigger";
 import { api, ApiError, DEMO_AUTH, LIVE_ENDPOINTS } from "@/lib/apiClient";
+import { HomeHero } from "@/components/home/HomeHero";
+import { HomeBlindSpotSection } from "@/components/home/HomeBlindSpotSection";
+import { HomeThreeLoopsSection } from "@/components/home/HomeThreeLoopsSection";
+import { HomeJourneyAndCitySection } from "@/components/home/HomeJourneyAndCitySection";
+import { HomePortalSection } from "@/components/home/HomePortalSection";
+import { HomeFooter } from "@/components/home/HomeFooter";
+import { HomeNavbar } from "@/components/home/HomeNavbar";
+import { InkSeamBridge } from "@/components/home/InkSeamBridge";
+import { GlobalPageLensCursor } from "@/components/home/GlobalPageLensCursor";
 import type { AdminTier } from "@/types/frostpulse";
 
 export default function HomePage() {
@@ -19,6 +29,69 @@ export default function HomePage() {
   const [notice, setNotice] = useState("");
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const progressBarRef = useRef<HTMLDivElement | null>(null);
+
+  useEffect(() => {
+    const onScroll = () => {
+      if (!progressBarRef.current) return;
+      const max = document.documentElement.scrollHeight - window.innerHeight;
+      const ratio = max > 0 ? Math.min(1, Math.max(0, window.scrollY / max)) : 0;
+      progressBarRef.current.style.transform = `scaleX(${ratio.toFixed(4)})`;
+    };
+    onScroll();
+    window.addEventListener("scroll", onScroll, { passive: true });
+    return () => window.removeEventListener("scroll", onScroll);
+  }, []);
+
+  // Connected GSAP ScrollTrigger choreography: rules draw across viewport, rows glide, cards ease in
+  useEffect(() => {
+    gsap.registerPlugin(ScrollTrigger);
+    const mm = gsap.matchMedia();
+
+    mm.add("(prefers-reduced-motion: no-preference)", () => {
+      document.querySelectorAll<HTMLElement>("[data-scrub-reveal]").forEach((el) => {
+        gsap.fromTo(
+          el,
+          { y: 18, opacity: 0.25 },
+          {
+            y: 0,
+            opacity: 1,
+            ease: "power2.out",
+            scrollTrigger: {
+              trigger: el,
+              start: "top 95%",
+              end: "top 75%",
+              scrub: 0.4,
+            },
+          }
+        );
+      });
+
+      document.querySelectorAll<HTMLElement>("[data-row-glide]").forEach((el) => {
+        gsap.fromTo(
+          el,
+          { x: -16, opacity: 0.3 },
+          {
+            x: 0,
+            opacity: 1,
+            ease: "power2.out",
+            scrollTrigger: {
+              trigger: el,
+              start: "top 96%",
+              end: "top 80%",
+              scrub: 0.45,
+            },
+          }
+        );
+      });
+    });
+
+    if (document.fonts?.ready) {
+      document.fonts.ready.then(() => ScrollTrigger.refresh());
+    }
+
+    return () => mm.revert();
+  }, []);
 
   async function handleSubmit(e: React.FormEvent) {
     e.preventDefault();
@@ -75,7 +148,7 @@ export default function HomePage() {
     }
   }
 
-  async function enterAsJudge(
+  async function enterPreviewRole(
     persona: "admin" | "citizen" | "volunteer",
     adminTier: AdminTier = "HQ",
     scopeId: string | null = null
@@ -90,184 +163,112 @@ export default function HomePage() {
   }
 
   return (
-    <main className="mx-auto flex min-h-screen max-w-5xl flex-col justify-center gap-8 px-4 py-10">
-      <div className="flex flex-col gap-2">
-        <div className="inline-flex w-fit items-center gap-2 rounded-full border border-cyan-500/30 bg-cyan-500/10 px-3 py-1 text-xs font-medium text-cyan-300">
-          <Snowflake className="h-3.5 w-3.5" /> AWS Winter Hacks · Hyperlocal Cold-Wave Shield
-        </div>
-        <h1 className="text-4xl font-bold tracking-tight text-white">FrostPulse</h1>
-        <p className="max-w-2xl text-sm text-slate-400">
-          Proactive cold-snap senior protection, sub-minute radius SOS rescue, and hierarchical NGO/municipal dispatch.
-        </p>
+    <div className="fp-home-uniform relative min-h-screen bg-white text-[#061224] selection:bg-sky-400/30">
+      {/* Hairline Scroll Progress Bar */}
+      <div className="pointer-events-none fixed top-0 right-0 left-0 z-50 h-[2px] bg-slate-900/10">
+        <div
+          ref={progressBarRef}
+          className="h-full origin-left bg-gradient-to-r from-sky-500 via-sky-300 to-amber-400"
+          style={{ transform: "scaleX(0)" }}
+        />
       </div>
 
-      {/* Judge Quick-Bypass Panel */}
-      {DEMO_AUTH && <section className="rounded-2xl border border-amber-500/30 bg-amber-500/5 p-5">
-        <div className="mb-3 flex items-center justify-between">
-          <div>
-            <h2 className="text-sm font-semibold text-amber-300">Judge Quick-Bypass (Ephemeral Demo Sessions)</h2>
-            <p className="text-xs text-slate-400">
-              Spawns an isolated temporary user profile per click so concurrent testers never collide.
-            </p>
-          </div>
-        </div>
-        <div className="grid gap-2.5 sm:grid-cols-2 lg:grid-cols-5">
-          <button
-            disabled={loading}
-            onClick={() => enterAsJudge("admin", "HQ", null)}
-            className="flex items-center justify-center gap-2 rounded-xl bg-indigo-600 px-3 py-2.5 text-xs font-semibold text-white hover:bg-indigo-500"
-          >
-            <ShieldAlert className="h-4 w-4" /> HQ Command
-          </button>
-          <button
-            disabled={loading}
-            onClick={() => enterAsJudge("admin", "WARD", "zone_jahangirpuri")}
-            className="flex items-center justify-center gap-2 rounded-xl border border-indigo-500/40 bg-indigo-950/60 px-3 py-2.5 text-xs font-semibold text-indigo-200 hover:bg-indigo-900/60"
-          >
-            Ward Officer (N-04)
-          </button>
-          <button
-            disabled={loading}
-            onClick={() => enterAsJudge("admin", "CAMP", "shl_01")}
-            className="flex items-center justify-center gap-2 rounded-xl border border-purple-500/40 bg-purple-950/60 px-3 py-2.5 text-xs font-semibold text-purple-200 hover:bg-purple-900/60"
-          >
-            Camp Desk (#14)
-          </button>
-          <button
-            disabled={loading}
-            onClick={() => enterAsJudge("citizen")}
-            className="flex items-center justify-center gap-2 rounded-xl bg-rose-600 px-3 py-2.5 text-xs font-semibold text-white hover:bg-rose-500"
-          >
-            <Users className="h-4 w-4" /> Member A (Ramesh)
-          </button>
-          <button
-            disabled={loading}
-            onClick={() => enterAsJudge("volunteer")}
-            className="flex items-center justify-center gap-2 rounded-xl bg-emerald-600 px-3 py-2.5 text-xs font-semibold text-white hover:bg-emerald-500"
-          >
-            <UserCheck className="h-4 w-4" /> Member B (Aarav)
-          </button>
-        </div>
-      </section>}
+      {/* Unified Single Floating Navbar Matched to /admin */}
+      <HomeNavbar />
 
-      {/* Real Cognito Sign In / Sign Up Card */}
-      {LIVE_ENDPOINTS.auth && <section className="max-w-md rounded-2xl border border-slate-800 bg-slate-900/70 p-6">
-        <div className="mb-4 flex gap-2 rounded-lg bg-slate-950 p-1">
-          <button
-            type="button"
-            onClick={() => { setMode("login"); setNotice(""); setError(null); }}
-            className={`flex-1 rounded-md py-1.5 text-xs font-semibold ${
-              mode === "login" ? "bg-slate-800 text-white" : "text-slate-400"
-            }`}
-          >
-            Sign In
-          </button>
-          <button
-            type="button"
-            onClick={() => { setMode("signup"); setNotice(""); setError(null); }}
-            className={`flex-1 rounded-md py-1.5 text-xs font-semibold ${
-              mode === "signup" ? "bg-slate-800 text-white" : "text-slate-400"
-            }`}
-          >
-            Create Account
-          </button>
-        </div>
+      {/* Page-Wide Circular Optical Lens & RGB Chromatic Refraction Cursor */}
+      <GlobalPageLensCursor />
 
-        <form onSubmit={handleSubmit} className="flex flex-col gap-3">
-          {mode === "signup" && (
-            <input
-              required
-              placeholder="Full Name"
-              value={name}
-              onChange={(e) => setName(e.target.value)}
-              className="rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 text-sm"
-            />
-          )}
-          <input
-            required
-            type="email"
-            placeholder="Email address"
-            value={email}
-            onChange={(e) => setEmail(e.target.value)}
-            className="rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 text-sm"
-          />
-          {mode === "signup" && (
-            <input
-              type="tel"
-              placeholder="Phone (optional, e.g. +9198...)"
-              value={phone}
-              onChange={(e) => setPhone(e.target.value)}
-              className="rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 text-sm"
-            />
-          )}
-          {mode === "verify" ? (
-            <input
-              required
-              aria-label="Email verification code"
-              inputMode="numeric"
-              autoComplete="one-time-code"
-              pattern="[0-9]{6}"
-              maxLength={6}
-              placeholder="Six-digit verification code"
-              value={code}
-              onChange={(e) => setCode(e.target.value)}
-              className="rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 text-sm"
-            />
-          ) : <input
-            required
-            type="password"
-            autoComplete={mode === "signup" ? "new-password" : "current-password"}
-            minLength={mode === "signup" ? 8 : undefined}
-            maxLength={128}
-            placeholder="Password"
-            value={password}
-            onChange={(e) => setPassword(e.target.value)}
-            className="rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 text-sm"
-          />}
+      {/* ACT 00: CLEAN BLACK WEBGL HERO */}
+      <HomeHero />
 
-          {mode === "signup" && (
-            <>
-              <select
-                value={accountType}
-                onChange={(e) => setAccountType(e.target.value as "member" | "admin")}
-                className="rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 text-sm"
-              >
-                <option value="member">Citizen / Community Volunteer</option>
-                <option value="admin">NGO / Camp Admin (Requires Invite Code)</option>
-              </select>
-              {accountType === "admin" && (
-                <input
-                  required
-                  type="password"
-                  placeholder="Admin Invite Code"
-                  value={adminAccessCode}
-                  onChange={(e) => setAdminAccessCode(e.target.value)}
-                  className="rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 text-sm"
-                />
-              )}
-            </>
-          )}
+      {/* SEAM 01: Ink Bleed (Codrops SeamTransitions #01) sampling live Hero WebGL threads -> Pure White */}
+      <InkSeamBridge
+        topColor="#030812"
+        bottomColor="#ffffff"
+        topSourceSelector="#hero-band canvas"
+        rimColor="#184a88"
+        rimStrength={0.62}
+        above={16}
+        below={110}
+        seedOffset={1.1}
+      />
 
-          {notice && <p role="status" className="text-xs text-slate-300">{notice}</p>}
-          {mode === "verify" && (
-            <button type="button" disabled={loading} onClick={resendCode} className="text-left text-xs text-cyan-300">
-              Resend verification code
-            </button>
-          )}
-          {error && <p role="alert" className="text-xs text-rose-400">{error}</p>}
+      {/* ALL NARRATIVE CHAPTERS ALTERNATING PURE WHITE (#ffffff) & DEEP OBSIDIAN (#030812) VIA INK SEAMS */}
+      <main className="relative bg-white">
+        <HomeBlindSpotSection />
+        <InkSeamBridge
+          topColor="#ffffff"
+          bottomColor="#030812"
+          rimColor="#184a88"
+          rimStrength={0.62}
+          above={54}
+          below={92}
+          seedOffset={2.3}
+        />
+        <HomeThreeLoopsSection />
+        <InkSeamBridge
+          topColor="#030812"
+          bottomColor="#ffffff"
+          rimColor="#184a88"
+          rimStrength={0.62}
+          above={54}
+          below={92}
+          seedOffset={3.7}
+        />
+        <HomeJourneyAndCitySection />
+        <InkSeamBridge
+          topColor="#030812"
+          bottomColor="#ffffff"
+          rimColor="#184a88"
+          rimStrength={0.62}
+          above={54}
+          below={92}
+          seedOffset={6.4}
+        />
+        <HomePortalSection
+          demoAuth={DEMO_AUTH}
+          liveAuth={LIVE_ENDPOINTS.auth}
+          loading={loading}
+          mode={mode}
+          setMode={setMode}
+          name={name}
+          setName={setName}
+          email={email}
+          setEmail={setEmail}
+          phone={phone}
+          setPhone={setPhone}
+          password={password}
+          setPassword={setPassword}
+          accountType={accountType}
+          setAccountType={setAccountType}
+          adminAccessCode={adminAccessCode}
+          setAdminAccessCode={setAdminAccessCode}
+          code={code}
+          setCode={setCode}
+          notice={notice}
+          setNotice={setNotice}
+          error={error}
+          setError={setError}
+          handleSubmit={handleSubmit}
+          resendCode={resendCode}
+          enterPreviewRole={enterPreviewRole}
+        />
+      </main>
 
-          <button
-            disabled={loading}
-            type="submit"
-            className="mt-1 rounded-lg bg-cyan-600 py-2 text-sm font-semibold text-white hover:bg-cyan-500 disabled:opacity-50"
-          >
-            {loading ? "Please wait..." : { login: "Sign In", signup: "Sign Up", verify: "Verify Email" }[mode]}
-          </button>
-        </form>
-      </section>}
-      {!LIVE_ENDPOINTS.auth && !DEMO_AUTH && (
-        <p className="text-sm text-slate-400">Authentication is unavailable until the FrostPulse API is configured.</p>
-      )}
-    </main>
+      {/* SEAM 06: Ink Bleed White Portal -> Obsidian Footer */}
+      <InkSeamBridge
+        topColor="#ffffff"
+        bottomColor="#030812"
+        rimColor="#184a88"
+        rimStrength={0.55}
+        above={64}
+        below={84}
+        seedOffset={7.9}
+      />
+
+      {/* ACT 06: CLEAN BLACK ARCHITECTURAL FOOTER */}
+      <HomeFooter />
+    </div>
   );
 }

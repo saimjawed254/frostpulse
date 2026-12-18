@@ -126,7 +126,13 @@ export default function AdminCommandCenterPage() {
       { userId: adminUser.userId, role: "admin" },
       (ev) => {
         if (ev.event === "SOS_CREATED") {
-          setActionToast("New SOS alert detected on NCT Delhi grid");
+          setActionToast("New SOS alert detected on command grid");
+        } else if (ev.event === "ESCALATION_2KM") {
+          setActionToast("SOS escalated to 2 km community net");
+        } else if (ev.event === "CAMP_TASK_ASSIGNED") {
+          setActionToast("Incoming shelter handoff assigned");
+        } else if (ev.event === "BROADCAST_ALERT") {
+          setActionToast("City cold-wave advisory broadcast received");
         }
         refreshAll();
       },

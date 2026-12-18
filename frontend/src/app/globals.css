@@ -123,3 +123,75 @@ body {
   transform-origin: center;
   animation: fpSnowFloat 3.6s ease-in-out infinite;
 }
+
+html {
+  scroll-behavior: smooth;
+}
+
+.font-display {
+  font-family: "Raleway", "Space Grotesk", "Manrope", system-ui, sans-serif;
+}
+
+.font-editorial {
+  font-family: "Space Grotesk", "Manrope", system-ui, sans-serif;
+}
+
+.fp-hairline {
+  border-color: rgba(255, 255, 255, 0.1);
+}
+
+.fp-editorial-card {
+  background: linear-gradient(180deg, rgba(16, 26, 46, 0.56) 0%, rgba(7, 13, 24, 0.72) 100%);
+  backdrop-filter: blur(20px) saturate(130%);
+  -webkit-backdrop-filter: blur(20px) saturate(130%);
+  border: 1px solid rgba(255, 255, 255, 0.09);
+  transition: border-color 260ms ease, transform 260ms ease, background 260ms ease;
+}
+
+.fp-editorial-card:hover {
+  border-color: rgba(163, 184, 209, 0.28);
+}
+
+@keyframes fpFadeUp {
+  from {
+    opacity: 0;
+    transform: translateY(16px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+.fp-reveal {
+  animation: fpFadeUp 700ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+@keyframes fpWaterfallShift {
+  0%, 100% {
+    background-position: 0% 50%;
+    opacity: 0.86;
+  }
+  50% {
+    background-position: 100% 50%;
+    opacity: 1;
+  }
+}
+
+.fp-waterfall-rim {
+  background-size: 180% 100%;
+  animation: fpWaterfallShift 6.5s ease-in-out infinite;
+}
+
+/* Uniform Typography scoped to Home Page: Raleway headings + Space Grotesk content */
+.fp-home-uniform,
+.fp-home-uniform * {
+  font-family: "Space Grotesk", system-ui, -apple-system, sans-serif !important;
+}
+
+.fp-home-uniform h1,
+.fp-home-uniform h2,
+.fp-home-uniform h3,
+.fp-home-uniform .fp-heading-font {
+  font-family: "Raleway", "Space Grotesk", system-ui, sans-serif !important;
+}
