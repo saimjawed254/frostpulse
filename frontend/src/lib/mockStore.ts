@@ -1,3 +1,4 @@
+import { getSimulatedRoadRoute, gridRoute, type ActiveRouteTrack, type RoutePoint } from "@/lib/simRoutes";
 import {
   MOCK_CHECKINS,
   MOCK_INCIDENTS,
@@ -23,10 +24,13 @@ import type {
   Zone,
 } from "@/types/frostpulse";
 
-const DB_KEY = "frostpulse_mock_db_v2";
+const DB_KEY = "frostpulse_patna_demo_v1";
 const CHANNEL_NAME = "frostpulse_mock_bus";
 
 export interface MockDatabase {
+  activeRoutes: ActiveRouteTrack[];
+  simState: { startedAt: number; speed: 1 | 2; bots: "smart" | "always"; responderPrompted: boolean; lastAmbientAt?: number };
+  notifiedContacts: string[];
   zones: Zone[];
   shelters: Shelter[];
   volunteers: MapVolunteer[];
@@ -38,13 +42,21 @@ export interface MockDatabase {
 }
 
 function initialDb(): MockDatabase {
+  const startedAt = Date.now();
+  const baseline = new Date(startedAt - 2 * 60 * 60 * 1000).toISOString();
   return {
+    activeRoutes: [],
+    simState: { startedAt, speed: 1, bots: "smart", responderPrompted: false },
+    notifiedContacts: [],
     zones: structuredClone(MOCK_ZONES),
     shelters: structuredClone(MOCK_SHELTERS),
     volunteers: structuredClone(MOCK_VOLUNTEERS),
     members: structuredClone(MOCK_MEMBERS),
-    incidents: structuredClone(MOCK_INCIDENTS),
-    checkins: structuredClone(MOCK_CHECKINS),
+    incidents: structuredClone(MOCK_INCIDENTS).map((item) => ({
+      ...item, createdAt: baseline,
+      status: item.reporterId === "usr_ramesh" ? "RESOLVED" : item.status,
+    })),
+    checkins: structuredClone(MOCK_CHECKINS).map((item) => ({ ...item, status: "OK", createdAt: baseline })),
     broadcasts: [],
     users: {},
   };
@@ -59,7 +71,8 @@ export function readDb(): MockDatabase {
     return db;
   }
   try {
-    return JSON.parse(raw) as MockDatabase;
+    const db = JSON.parse(raw) as MockDatabase;
+    return db.simState && Array.isArray(db.activeRoutes) ? db : initialDb();
   } catch {
     const db = initialDb();
     localStorage.setItem(DB_KEY, JSON.stringify(db));
@@ -259,26 +272,6 @@ export function mockCreateSos(payload: {
   broadcastMockEvent("SOS_CREATED", incident);
   broadcastMockEvent(immediate2km ? "ESCALATION_2KM" : "VOICE_CALL_INCOMING", incident);
 
-  // Simulated AWS Step Functions Wait -> Escalate timer (8s in demoFastMode)
-  if (!immediate2km && typeof window !== "undefined") {
-    const waitMs = (payload.demoFastMode ?? true) ? 8000 : 30000;
-    setTimeout(() => {
-      const latestDb = readDb();
-      const target = latestDb.incidents.find((i) => i.incidentId === id);
-      if (!target || target.status !== "RINGING_500M") return;
-      target.status = "ESCALATED_2KM";
-      if (target.stepFunction) target.stepFunction.stage = "ESCALATED_2KM";
-      target.timeline.push({
-        at: new Date().toISOString(),
-        event: "ESCALATED_2KM",
-        detail: "500m window elapsed unanswered — broadcast to 2km radius + HQ",
-      });
-      writeDb(latestDb);
-      broadcastMockEvent("ESCALATION_2KM", target);
-      broadcastMockEvent("INCIDENT_UPDATED", target);
-    }, waitMs);
-  }
-
   return { deduplicated: false, incident };
 }
 
@@ -320,7 +313,35 @@ export function mockAssignIncident(
     return updated;
   });
 
-  if (vol) {
+  const assigned = updated as Incident | null;
+  if (vol && assigned) {
+    const startsAt: RoutePoint = [vol.lon, vol.lat];
+    const target: RoutePoint = [assigned.lon, assigned.lat];
+    const camp: RoutePoint | undefined = shl && [shl.lon, shl.lat];
+    const stops = assigned.type === "UNHOUSED" && camp
+      ? [startsAt, camp, target, camp]
+      : [startsAt, target];
+    const waypoints = gridRoute(stops);
+    const totalDistanceM = Math.max(1, waypoints.slice(1).reduce((total, point, index) =>
+      total + haversineM(waypoints[index][1], waypoints[index][0], point[1], point[0]), 0));
+    db.activeRoutes = db.activeRoutes.filter((item) => item.incidentId !== incidentId && item.actorId !== vol.userId);
+    const track: ActiveRouteTrack = {
+      incidentId, actorId: vol.userId, waypoints, totalDistanceM, progress: 0,
+      etaSeconds: Math.max(8, Math.ceil(totalDistanceM / 16)), startedAt: Date.now(),
+    };
+    db.activeRoutes.push(track);
+    if (typeof window !== "undefined") {
+      void getSimulatedRoadRoute(stops).then((road) => {
+        if (!road) return;
+        const current = readDb();
+        const pending = current.activeRoutes.find((item) => item.incidentId === incidentId &&
+          item.actorId === vol.userId && item.startedAt === track.startedAt && item.progress === 0);
+        if (!pending) return;
+        Object.assign(pending, road, { etaSeconds: Math.max(8, Math.ceil(road.totalDistanceM / 16)) });
+        writeDb(current);
+        broadcastMockEvent("SIM_TICK", {});
+      });
+    }
     db.volunteers = db.volunteers.map((v) =>
       v.userId === vol.userId ? { ...v, available: false, activeIncidentId: incidentId } : v
     );
@@ -357,7 +378,8 @@ export function mockUpdateIncidentStatus(
     return updated;
   });
 
-  if (payload.status === "RESOLVED") {
+  if (payload.status === "RESOLVED" || payload.status === "DECLINED") {
+    db.activeRoutes = db.activeRoutes.filter((route) => route.incidentId !== incidentId);
     db.volunteers = db.volunteers.map((v) =>
       v.activeIncidentId === incidentId ? { ...v, available: true, activeIncidentId: null } : v
     );
@@ -409,6 +431,22 @@ export function mockUpdateCampStatus(
   let updated: Incident | null = null;
   db.incidents = db.incidents.map((inc) => {
     if (inc.incidentId !== incidentId) return inc;
+    const next: Partial<Record<CampStatus, CampStatus>> = {
+      NOTIFIED: "PREPARING", PREPARING: "HANDED_OVER", HANDED_OVER: "ARRIVED",
+    };
+    if (next[inc.campStatus] !== payload.campStatus || inc.status === "RESOLVED" || inc.status === "DECLINED") {
+      throw new Error("This shelter handoff step is no longer available.");
+    }
+    if (payload.campStatus === "ARRIVED") {
+      const people = Math.max(1, Number(inc.reporterName.match(/Unhoused \((\d+)/)?.[1] ?? 1));
+      const blankets = inc.reliefItems?.reduce((count, item) =>
+        count + (item.match(/blanket/i) ? Number(item.match(/^\d+/)?.[0] ?? 1) : 0), 0) ?? 0;
+      db.shelters = db.shelters.map((shelter) => shelter.shelterId !== inc.targetShelterId ? shelter : {
+        ...shelter,
+        bedsOpen: Math.max(0, shelter.bedsOpen - people),
+        blanketsOpen: Math.max(0, shelter.blanketsOpen - blankets),
+      });
+    }
     updated = {
       ...inc,
       campStatus: payload.campStatus,
@@ -508,7 +546,8 @@ export function mockRespondCheckin(
   let createdIncidentId: string | undefined;
   const targetChk = db.checkins.find((c) => c.checkinId === checkinId);
 
-  if (payload.response === "NEED_RUNNER" && targetChk) {
+  if (!targetChk || targetChk.status !== "PENDING") throw new Error("This check-in has already ended.");
+  if (payload.response === "NEED_RUNNER") {
     const zone = db.zones.find((z) => z.zoneId === targetChk.zoneId) || db.zones[0];
     createdIncidentId = `inc_${Math.random().toString(16).slice(2, 6)}`;
     const newInc: Incident = {
@@ -542,13 +581,15 @@ export function mockRespondCheckin(
       createdAt: new Date().toISOString(),
     };
     db.incidents = [newInc, ...db.incidents];
-    broadcastMockEvent("SOS_CREATED", newInc);
   }
 
   db.checkins = db.checkins.map((c) =>
     c.checkinId === checkinId ? { ...c, status: payload.response, createdIncidentId } : c
   );
   writeDb(db);
+  const incident = db.incidents.find((item) => item.incidentId === createdIncidentId);
+  if (incident) broadcastMockEvent("SOS_CREATED", incident);
+  else broadcastMockEvent("SIM_TICK", {});
   return { checkinId, status: payload.response, createdIncidentId };
 }
 
@@ -602,7 +643,7 @@ export function mockReportUnhoused(payload: {
     targetShelterId: nearestShelter.shelterId,
     targetShelterName: nearestShelter.name,
     reliefItems: payload.needsBlanket ? [`${payload.peopleCount} Thermal Blankets`] : [],
-    campStatus: "NOTIFIED",
+    campStatus: "NONE",
     hqBackupRequested: false,
     timeline: [
       { at: nowIso, event: "UNHOUSED_PINNED", detail: `Reported by ${payload.reporterName}` },
@@ -613,7 +654,6 @@ export function mockReportUnhoused(payload: {
   db.incidents = [inc, ...db.incidents];
   writeDb(db);
   broadcastMockEvent("SOS_CREATED", inc);
-  broadcastMockEvent("CAMP_TASK_ASSIGNED", inc);
   return { incident: inc, nearestShelter };
 }
 
@@ -636,6 +676,26 @@ export function mockSendBroadcast(payload: {
   writeDb(db);
   broadcastMockEvent("BROADCAST_ALERT", alert);
   return alert;
+}
+
+export function mockEscalateIncident(incidentId: string, reason: string) {
+  const db = readDb();
+  const incident = db.incidents.find((item) => item.incidentId === incidentId);
+  if (!incident || incident.status !== "RINGING_500M") return;
+  incident.status = "ESCALATED_2KM";
+  if (incident.stepFunction) incident.stepFunction.stage = "ESCALATED_2KM";
+  incident.timeline.push({ at: new Date().toISOString(), event: "ESCALATED_2KM", detail: reason });
+  writeDb(db);
+  broadcastMockEvent("ESCALATION_2KM", incident);
+}
+
+export function mockNotifyTrustedContact(checkinId: string) {
+  const db = readDb();
+  const checkin = db.checkins.find((item) => item.checkinId === checkinId);
+  if (!checkin || checkin.status !== "PENDING" || db.notifiedContacts.includes(checkinId)) return;
+  db.notifiedContacts.push(checkinId);
+  writeDb(db);
+  broadcastMockEvent("TRUSTED_CONTACT_NOTIFIED", checkin);
 }
 
 export function mockResetDb() {

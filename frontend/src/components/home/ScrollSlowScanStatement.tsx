@@ -229,9 +229,9 @@ export function ScrollSlowScanStatement({
             <SlicedSectionHeader label={sectionLabel} theme="dark" />
 
             <p className="font-editorial text-[clamp(22px,2.2vw,34px)] leading-[1.3] font-normal tracking-[-0.02em] text-white/90">
-              Built for any city and demonstrated live across NCT Delhi—tracking{" "}
-              <span className="text-sky-300">contiguous 290-ward pockets</span>,{" "}
-              <span className="text-sky-300">spoken 500m triage</span>, and{" "}
+              The Patna Command Center combines{" "}
+              <span className="text-sky-300">35 weather sampling points</span>,{" "}
+              <span className="text-sky-300">500 m SOS alerts and 2 km escalation</span>, and{" "}
               <span className="text-sky-300">real-time shelter capacity</span> on one tactical command
               canvas.
             </p>

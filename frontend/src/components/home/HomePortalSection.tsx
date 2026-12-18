@@ -1,6 +1,7 @@
 "use client";
 
-import type { AdminTier } from "@/types/frostpulse";
+import Link from "next/link";
+import { demoHref, type DemoRole } from "@/lib/demoRoles";
 import { ScrollBackdropStatement, type BackdropBeat, type BackdropSentence } from "./ScrollBackdropStatement";
 
 interface HomePortalSectionProps {
@@ -29,68 +30,51 @@ interface HomePortalSectionProps {
   setError: (v: string | null) => void;
   handleSubmit: (e: React.FormEvent) => void;
   resendCode: () => void;
-  enterPreviewRole: (
-    persona: "admin" | "citizen" | "volunteer",
-    adminTier?: AdminTier,
-    scopeId?: string | null
-  ) => void;
 }
 
 interface RoleRow {
+  demoRole: DemoRole;
   idx: string;
   title: string;
   scope: string;
   desc: string;
-  persona: "admin" | "citizen" | "volunteer";
-  tier: AdminTier;
-  scopeId: string | null;
 }
 
 const SANDBOX_ROLES: RoleRow[] = [
   {
     idx: "01",
+    demoRole: "hq",
     title: "City Operations Center",
-    scope: "HQ · All NCT Delhi",
+    scope: "HQ · All Patna",
     desc: "Full-city thermal grid, ward threads, public advisories & backup dispatch",
-    persona: "admin",
-    tier: "HQ",
-    scopeId: null,
   },
   {
     idx: "02",
+    demoRole: "ward",
     title: "Ward Coordinator",
-    scope: "Ward N-04 · Jahangirpuri",
+    scope: "Ward PT-01 · Kankarbagh",
     desc: "Assign local vans & volunteers within ward bounds or request HQ backup",
-    persona: "admin",
-    tier: "WARD",
-    scopeId: "zone_jahangirpuri",
   },
   {
     idx: "03",
+    demoRole: "camp",
     title: "Night Shelter Desk",
     scope: "Camp #01 · Facility Desk",
     desc: "Live open-bed inventory and physical blanket handoff confirmations",
-    persona: "admin",
-    tier: "CAMP",
-    scopeId: "shl_01",
   },
   {
     idx: "04",
+    demoRole: "citizen",
     title: "Citizen Emergency App",
     scope: "Unified Mobile PWA",
-    desc: "1-tap General Emergency SOS, weather check-ins & nearby shelters",
-    persona: "citizen",
-    tier: "HQ",
-    scopeId: null,
+    desc: "Slide-to-send SOS, senior check-ins, and nearby shelters",
   },
   {
     idx: "05",
+    demoRole: "volunteer",
     title: "Neighbor Responder View",
     scope: "Peer Rescue · 0–500m",
     desc: "Spoken incoming rescue alerts, route map & shelter drop-off flow",
-    persona: "volunteer",
-    tier: "HQ",
-    scopeId: null,
   },
 ];
 
@@ -114,15 +98,15 @@ const PORTAL_BEATS: [BackdropBeat, BackdropBeat, BackdropBeat] = [
     term: "Peer SOS & Responder Calls",
     figure: "PEER SOS",
     label: "Multi-Tab Live Sync",
-    caption: "Open a Citizen view alongside Command HQ to test live SOS beacons and voice alerts.",
+    caption: "Follow a simulated SOS or cold-wave check-in across the connected roles.",
   },
 ];
 
 const PORTAL_SENTENCE: BackdropSentence = {
-  prefix: "Step straight into one connected network—open",
+  prefix: "Try",
   between01: ", manage",
   between12: ", or test",
-  suffix: "across browser tabs.",
+  suffix: "in one synchronized simulation.",
 };
 
 export function HomePortalSection({
@@ -151,7 +135,6 @@ export function HomePortalSection({
   setError,
   handleSubmit,
   resendCode,
-  enterPreviewRole,
 }: HomePortalSectionProps) {
   return (
     <section id="portal" className="relative bg-white pb-28 sm:pb-32">
@@ -168,18 +151,19 @@ export function HomePortalSection({
             {demoAuth ? (
               <div>
                 <div className="flex items-center justify-between border-b border-slate-300 pb-3 font-mono text-[10px] tracking-[0.14em] text-slate-500 uppercase">
-                  <span>Interactive Sandbox · NCT Delhi Example City</span>
+                  <span>Patna judge demo</span>
                   <span>No password needed</span>
                 </div>
 
+                <Link href="/sandbox" className="my-4 inline-flex rounded-lg bg-[#08182d] px-4 py-2.5 text-sm font-medium text-white hover:bg-sky-900">
+                  Launch all synced views
+                </Link>
                 <div className="divide-y divide-slate-200 border-b border-slate-200">
                   {SANDBOX_ROLES.map((row) => (
-                    <button
+                    <Link
                       key={row.idx}
-                      type="button"
+                      href={demoHref(row.demoRole)}
                       data-row-glide
-                      disabled={loading}
-                      onClick={() => enterPreviewRole(row.persona, row.tier, row.scopeId)}
                       className="group flex w-full items-center justify-between gap-6 py-5 text-left transition hover:bg-slate-50/70 disabled:opacity-50"
                     >
                       <div className="flex min-w-0 items-baseline gap-5">
@@ -200,7 +184,7 @@ export function HomePortalSection({
                       <span className="shrink-0 font-mono text-xs tracking-wider text-slate-400 uppercase transition group-hover:translate-x-1 group-hover:text-[#061224]">
                         Launch →
                       </span>
-                    </button>
+                    </Link>
                   ))}
                 </div>
               </div>

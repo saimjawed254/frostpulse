@@ -12,13 +12,13 @@ Sudden afternoon-to-night temperature drops ($\Delta T \ge 10^\circ\text{C}$), l
 FrostPulse connects **residents**, **community responders**, **relief camps/clinics**, **ward coordinators**, and **city headquarters** inside one synchronized platform across three operational loops:
 
 1. **Proactive Cold-Snap Shield (Preventive):**
-   * Polls Open-Meteo (`9–11 km` ECMWF/GFS grid normalized to 10 Delhi Zones and 290 Municipal Wards) every 15 minutes via `EventBridge`.
+   * Polls Open-Meteo (`9–11 km` ECMWF/GFS grid normalized to 10 Patna Zones and 290 Municipal Wards) every 15 minutes via `EventBridge`.
    * Detects sharp temperature plunges ($\Delta T_{6h} \le -10^\circ\text{C}$), sub-`7°C` thresholds, and dense fog (`<= 200m`), triggering automated English voice/app check-ins for registered high-risk seniors.
 2. **Unified Peer-Rescue & Tiered SOS Escalation (Reactive):**
    * Every mobile member operates on one unified interface—anyone can summon emergency help and anyone nearby can respond to a neighbor in trouble.
    * The SOS workflow can request an **Amazon Bedrock** communication brief with **Amazon Polly** voice synthesis. **AWS Step Functions** owns radius escalation (`0–500m` incoming call popup $\rightarrow$ `8s` demo / `30s` prod wait $\rightarrow$ wider `2km` community + NGO broadcast). The brief organizes reported topics for people reviewing the incident. It does not produce clinical assessments or determine dispatch.
 3. **Hierarchical Command Center with Strict Subsidiarity (Oversight & Dispatch):**
-   * Full-viewport 2D grayscale Delhi GIS map overlaid with a dampened thermal heatmap, contiguous real Delhi Municipal Ward boundaries, relief drivers, volunteers, registered members, shelters, and flashing incident reticles.
+   * Full-viewport 2D grayscale Patna GIS map overlaid with a dampened thermal heatmap, contiguous Patna project coverage sectors, relief drivers, volunteers, registered members, shelters, and flashing incident reticles.
    * Enforces strict non-overlapping command duties across **`HQ` $\rightarrow$ `WARD` $\rightarrow$ `CAMP`**.
 
 ---
@@ -93,7 +93,7 @@ All UI screens (`/`, `/app`, `/app/onboarding`, `/admin`) are **100% isolated fr
 ### 4.3 Unified Member App (`/app` — Single Interconnected Interface)
 There is **no separate Citizen vs. Volunteer mode toggle**. Every member is part of one interconnected peer-safety network:
 1. **Top Header & Broadcast Strip:**
-   * **`Sync Location`:** Calls browser geolocation (`navigator.geolocation` with Delhi fallback) and updates `PATCH /users/me/duty` so live coordinates stay fresh.
+   * **`Sync Location`:** Calls browser geolocation (`navigator.geolocation` with Patna fallback) and updates `PATCH /users/me/duty` so live coordinates stay fresh.
    * **Weather Telemetry & Broadcast Strip:** Shows live Ward temperature, $\Delta T$, fog visibility, and incoming 1–2 line advisories (`BROADCAST_ALERT` / `ZONE_ALERT` / `CHECKIN_ALERT`).
    * **`Settings` Modal (`⚙`):** Edit Name, Age, Phone, Health Conditions, **`Important Medical Instructions`**, **`Trusted Emergency Contacts`** (add/remove), and a toggle to pause incoming peer alerts when unavailable. The communication service sends only allowlisted report topics to Bedrock and reads a fixed-format brief through Polly.
 2. **Proactive Check-In Banner:**
@@ -112,7 +112,7 @@ There is **no separate Citizen vs. Volunteer mode toggle**. Every member is part
 ### 4.4 Admin Command Center (`/admin` — Full-Viewport Map + Zoomable Cards)
 
 #### Visual & Map Architecture
-* **Full-Screen Grayscale Map + Dampened Heatmap:** Displays the entire NCT Delhi boundary (`delhi_boundary.geojson`), grays out everything outside Delhi (`delhi_outside_mask.geojson`), divides the city seamlessly with **zero gaps** into **10 Zones** (`delhi_zones.geojson`) and **290 real Municipal Wards** (`delhi_subzones.geojson`), and overlays a dampened thermal heatmap.
+* **Full-Screen Grayscale Map + Dampened Heatmap:** Displays the entire Patna boundary (`patna_boundary.geojson`), grays out everything outside Patna (`patna_outside_mask.geojson`), divides the city seamlessly with **zero gaps** into **10 Zones** (`patna_zones.geojson`) and **illustrative project coverage sectors** (`patna_subzones.geojson`), and overlays a dampened thermal heatmap.
 * **4 Corner Mini-Cards (`ZoomableCard`):** Rendered at full resolution and scaled down (`0.33x`) in the four corners so >75% of the center map stays open; clicking any card smoothly scales it up (`1x`) with identical internal content and animated event drop-in notifications:
   1. **Top-Left — Ward Thermal Drop Tree:** Curved Bezier tree-root sorted strictly from sharpest temperature drop (`-11.4°C`) at the top to mildest at the bottom.
   2. **Bottom-Left — Active & Recent Requests:** Full request queue + Bedrock triage + dispatch controls + timeline.
@@ -122,7 +122,7 @@ There is **no separate Citizen vs. Volunteer mode toggle**. Every member is part
 #### Strict Non-Overlapping Authority Hierarchy (`HQ` $\rightarrow$ `WARD` $\rightarrow$ `CAMP`)
 * **Jurisdiction Gray-Out:** Everything outside a `WARD` or `CAMP` admin's jurisdiction is always grayed out and non-clickable on the map and inside cards.
 * **Non-Overlapping Duties (Subsidiarity):** Higher tiers can zoom in and **view everything** below them, **but cannot perform lower-tier duties in their place**:
-  * **`HQ` Admin:** Views all of Delhi; **issues City/Ward Advisories** (`POST /broadcasts/alert`); runs **Cold-Snap Simulator**; dispatches **only** cross-ward backups when `hqBackupRequested === true`. Cannot hijack normal Ward dispatches or Camp handoffs.
+  * **`HQ` Admin:** Views all of Patna; **issues City/Ward Advisories** (`POST /broadcasts/alert`); runs **Cold-Snap Simulator**; dispatches **only** cross-ward backups when `hqBackupRequested === true`. Cannot hijack normal Ward dispatches or Camp handoffs.
   * **`WARD` Coordinator (`zoneId`):** Assigns local volunteers/drivers & issues Camp Relief Orders inside their `zoneId`; triggers Ward Senior Check-Ins; issues Ward Advisories; requests **HQ Backup** (`POST /incidents/{id}/request-backup`). Cannot perform Camp supply handoffs.
   * **`CAMP` Desk (`facilityId`):** Exclusively confirms physical supply preparation & handoff (`PREPARING` $\rightarrow$ `HANDED_OVER` $\rightarrow$ `ARRIVED` via `PATCH /incidents/{id}/camp-status`).
 
@@ -138,7 +138,7 @@ There is **no separate Citizen vs. Volunteer mode toggle**. Every member is part
 | **`FrostPulse_Incidents`** | `PK: incidentId`<br>GSI: `status-index` (`status`) | `5 RCU / 5 WCU` | `type` (`SOS\|UNHOUSED\|MED_CHECK`), `status`, `reporterId`, `reporterName`, `zoneId`, `zoneName`, `lat`, `lon`, `notes`, `triage`, `audioUrl`, `photoUrl`, `stepFunction`, `assignedVolunteer`, `targetShelterId`, `targetShelterName`, `reliefItems`, `campStatus`, `hqBackupRequested`, `timeline`, `createdAt` |
 | **`FrostPulse_Connections`** | `PK: connectionId`<br>TTL: `expiresAt` | `5 RCU / 5 WCU` | `userId`, `role`, `adminTier`, `scopeId`, `lat`, `lon` |
 
-Weather Shield stores the ten zone observations and the supplemental map grid in `FrostPulse_Zones`. The grid item uses `zoneId = WEATHER#GRID`. A simulator overlay lives alongside a zone's real observation and reset removes the overlay. Check-ins and advisories use `INCIDENT#chk_...` and `BROADCAST#brd_...` keys in `FrostPulse_Incidents` with the `weatherExpiresAt` TTL attribute. Only dispatchable incidents populate the `status-index`, including the `MED_CHECK` records created on runner requests.
+Weather Shield stores the ten zone observations and the supplemental map grid in `FrostPulse_Zones`. The grid item uses `zoneId = WEATHER#GRID#PATNA`. A simulator overlay lives alongside a zone's real observation and reset removes the overlay. Check-ins and advisories use `INCIDENT#chk_...` and `BROADCAST#brd_...` keys in `FrostPulse_Incidents` with the `weatherExpiresAt` TTL attribute. Only dispatchable incidents populate the `status-index`, including the `MED_CHECK` records created on runner requests.
 
 ---
 
@@ -193,6 +193,7 @@ The Weather Shield implementation publishes in-app alerts through `GET /broadcas
 | `GET /incidents` | JWT | `?status=ACTIVE\|ALL` | `{ incidents: Incident[] }` |
 | `GET /incidents/{id}/nearest` | JWT (`admin`) | — | `{ volunteers: NearestVolunteer[], shelters: Shelter[] }` |
 | `PATCH /incidents/{id}/assign` | JWT | `{ volunteerId, targetShelterId?, reliefItems? }` *(Allows volunteer self-accept, `WARD` inside own zone, or `HQ` if `hqBackupRequested`)* | `{ incident: Incident }` |
+| `PATCH /incidents/{id}/details` | JWT (SOS reporter) | `{ symptomNotes }` | `{ incident: Incident }` |
 | `PATCH /incidents/{id}/status` | JWT | `{ status: "EN_ROUTE"\|"RESOLVED"\|"DECLINED", actorId, note? }` | `{ incident: Incident }` |
 | `PATCH /incidents/{id}/camp-status` | JWT (`CAMP`) | `{ campStatus: "PREPARING"\|"HANDED_OVER"\|"ARRIVED", note? }` | `{ incident: Incident }` |
 | `POST /incidents/{id}/request-backup` | JWT (`WARD`/`CAMP`) | `{ reason }` | `{ incident: Incident }` (`hqBackupRequested: true`) |
@@ -269,7 +270,7 @@ frostpulse/
 │   ├── test-ui/index.html           # Standalone curl/fetch test harness
 │   └── lambdas/                     # weather_shield, ai_triage_voice, sos_dispatch, websocket_alerts
 └── frontend/                        # Next.js PWA (live mock prototype + apiClient adapter)
-    ├── public/geo/                  # Real NCT Delhi boundary, outside mask, 10 zones, 290 wards
+    ├── public/geo/                  # Real Patna boundary, outside mask, 10 zones, 290 wards
     └── src/
         ├── types/frostpulse.ts      # Mirrors contracts/types.ts
         ├── lib/apiClient.ts         # Single adapter & LIVE_ENDPOINTS switchboard

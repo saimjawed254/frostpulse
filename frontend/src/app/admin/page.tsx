@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import DelhiTacticalMap, { type MapActions } from "@/components/DelhiTacticalMap";
+import PatnaTacticalMap, { type MapActions } from "@/components/PatnaTacticalMap";
 import LiveThermalThread from "@/components/LiveThermalThread";
 import ServicesLogModal from "@/components/ServicesLogModal";
 import ShelterCapacityModal from "@/components/ShelterCapacityModal";
@@ -19,6 +19,8 @@ import {
 import SignOutButton from "@/components/SignOutButton";
 import { speakBrief, speakRemoteBrief } from "@/lib/voicePlayer";
 import type { WeatherGridPoint } from "@/lib/weatherApi";
+import { readDb } from "@/lib/mockStore";
+import { routeProgressLabel, type ActiveRouteTrack } from "@/lib/simRoutes";
 import { connectRealtime } from "@/lib/wsClient";
 import {
   isInJurisdiction,
@@ -54,6 +56,7 @@ export default function AdminCommandCenterPage() {
   const mapActionsRef = useRef<MapActions | null>(null);
 
   const [adminUser, setAdminUser] = useState<UserProfile | null>(null);
+  const [demoRoutes, setDemoRoutes] = useState<ActiveRouteTrack[]>([]);
   const [zones, setZones] = useState<Zone[]>([]);
   const [weatherGrid, setWeatherGrid] = useState<WeatherGridPoint[]>([]);
   const [shelters, setShelters] = useState<Shelter[]>([]);
@@ -78,7 +81,7 @@ export default function AdminCommandCenterPage() {
   const [showSimModal, setShowSimModal] = useState<boolean>(false);
   const [expandedAlertTab, setExpandedAlertTab] = useState<"INCIDENTS" | "ADVISORIES">("INCIDENTS");
 
-  const [simZoneId, setSimZoneId] = useState<string>("zone_jahangirpuri");
+  const [simZoneId, setSimZoneId] = useState<string>("zone_kankarbagh");
   const [advMessage, setAdvMessage] = useState<string>("");
   const [advSeverity, setAdvSeverity] = useState<"INFO" | "WARNING" | "CRITICAL">("WARNING");
   const [actionToast, setActionToast] = useState<string | null>(null);
@@ -104,6 +107,12 @@ export default function AdminCommandCenterPage() {
           campDesk ? [] : api.checkins.list(),
           api.broadcasts.list(),
         ]);
+        if (DEMO_AUTH) {
+          const ids = new Set(incAll.filter((incident) => isInJurisdiction({
+            zoneId: incident.zoneId, targetShelterId: incident.targetShelterId ?? undefined,
+          }, adminUser)).map((item) => item.incidentId));
+          setDemoRoutes(readDb().activeRoutes.filter((route) => ids.has(route.incidentId)));
+        }
         setZones(gridRes.zones);
         setWeatherGrid(gridRes.gridPoints);
         setShelters(sList);
@@ -134,7 +143,17 @@ export default function AdminCommandCenterPage() {
     void refreshAll();
     return connectRealtime(
       { userId: adminUser.userId, role: "admin" },
-      () => { void refreshAll(); },
+      (event) => {
+        const incident = event.payload as Incident;
+        if (event.event === "CAMP_TASK_ASSIGNED" && incident.targetShelterId === adminUser.scopeId) {
+          setActionToast("Incoming shelter handoff assigned.");
+        }
+        if (event.event === "INCIDENT_UPDATED" && adminUser.adminTier === "HQ" &&
+            incident.timeline?.at(-1)?.event === "HQ_BACKUP_REQUESTED") {
+          setActionToast(`HQ backup requested in ${incident.zoneName}.`);
+        }
+        void refreshAll();
+      },
       () => { void refreshAll(); }
     );
   }, [adminUser, refreshAll]);
@@ -190,9 +209,9 @@ export default function AdminCommandCenterPage() {
       const s = shelters.find((x) => x.shelterId === scopeId);
       if (s) setFocusCoords({ lat: s.lat, lon: s.lon, zoom: 13.4 });
     } else {
-      setFocusCoords({ lat: 28.64, lon: 77.12, zoom: 11.3 });
+      setFocusCoords({ lat: 25.61, lon: 85.145, zoom: 12.1 });
     }
-    setActionToast(`Authority switched to ${tier}${scopeId ? ` · ${scopeId}` : " · All NCT Delhi"}`);
+    setActionToast(`Authority switched to ${tier}${scopeId ? ` · ${scopeId}` : " · All Patna"}`);
   };
 
   const activeIncidents = useMemo(
@@ -351,7 +370,7 @@ export default function AdminCommandCenterPage() {
     setBusy(true);
     try {
       await api.simulator.reset();
-      setFocusCoords({ lat: 28.64, lon: 77.12, zoom: 11.3 });
+      setFocusCoords({ lat: 25.61, lon: 85.145, zoom: 12.1 });
       setActionToast("Live 35-pt Open-Meteo weather restored");
       await refreshAll();
     } catch (error) {
@@ -494,7 +513,7 @@ export default function AdminCommandCenterPage() {
   }, [scopedShelters, searchQuery]);
   const hasSim = zones.some((z) => z.isSimulated);
 
-  // Auto-scaled SVG thermal curve across all Delhi zones (dynamic min-max window)
+  // Auto-scaled SVG thermal curve across all Patna zones (dynamic min-max window)
   const zoneTemps = sortedZones.map((z) => z.tempC);
   const minT = zoneTemps.length ? Math.min(...zoneTemps) - 0.6 : 10;
   const maxT = zoneTemps.length ? Math.max(...zoneTemps) + 0.6 : 16;
@@ -523,7 +542,7 @@ export default function AdminCommandCenterPage() {
   if (!adminUser) {
     return (
       <div className="flex min-h-screen items-center justify-center bg-[#061224] text-sm font-light text-sky-200/70">
-        Loading Delhi Command Surface...
+        Loading Patna Command Surface...
       </div>
     );
   }
@@ -554,7 +573,7 @@ export default function AdminCommandCenterPage() {
       )}
       {/* FULL-BLEED BACKGROUND BLUEPRINT MAP */}
       <div className="fixed inset-0 z-0">
-        <DelhiTacticalMap
+        <PatnaTacticalMap
           adminUser={adminUser}
           zones={zones}
           weatherGrid={weatherGrid}
@@ -562,6 +581,7 @@ export default function AdminCommandCenterPage() {
           volunteers={volunteers}
           members={members}
           incidents={activeIncidents}
+          demoRoutes={DEMO_AUTH ? demoRoutes : undefined}
           selectedIncidentId={selectedIncidentId}
           focusCoords={focusCoords}
           mapActionsRef={mapActionsRef}
@@ -570,7 +590,7 @@ export default function AdminCommandCenterPage() {
         />
       </div>
 
-      {/* Subtle top edge scrim so white nav links never clash with underlying Delhi street labels */}
+      {/* Subtle top edge scrim so white nav links never clash with underlying Patna street labels */}
       <div className="pointer-events-none fixed inset-x-0 top-0 z-[5] h-16 bg-gradient-to-b from-[#040d1d]/85 via-[#040d1d]/40 to-transparent" />
 
       {/* FLOATING HUD SHELL */}
@@ -643,7 +663,7 @@ export default function AdminCommandCenterPage() {
               <input
                 value={searchQuery}
                 onChange={(e) => setSearchQuery(e.target.value)}
-                placeholder="Search Delhi unit or ward"
+                placeholder="Search Patna unit or ward"
                 className="w-40 bg-transparent text-xs font-light text-white placeholder:text-white/45 outline-none"
               />
               <svg className="h-3.5 w-3.5 text-white/60" fill="none" stroke="currentColor" strokeWidth={1.8} viewBox="0 0 24 24">
@@ -753,7 +773,7 @@ export default function AdminCommandCenterPage() {
               </div>
             </div>
 
-            {/* Row 3: Auto-Scaled 6h Delhi Thermal Curve & Fog Visibility Floor */}
+            {/* Row 3: Auto-Scaled 6h Patna Thermal Curve & Fog Visibility Floor */}
             <div className="fp-subcard flex shrink-0 flex-col justify-between rounded-2xl p-3">
               <div className="flex items-start justify-between">
                 <div>
@@ -765,7 +785,7 @@ export default function AdminCommandCenterPage() {
                       {coldestZone ? `${coldestZone.tempC}°C` : "13.3°C"}
                     </span>
                     <span className="text-[11px] font-normal text-sky-200/75">
-                      {coldestZone?.name.split(" ")[0] ?? "Delhi"}
+                      {coldestZone?.name.split(" ")[0] ?? "Patna"}
                     </span>
                     <span
                       className={`text-[11px] font-normal ${
@@ -866,7 +886,7 @@ export default function AdminCommandCenterPage() {
                   .filter((v) => v.unitRole === "RELIEF_DRIVER" && v.available)
                   .slice(0, 4)
                   .map((drv) => {
-                    const zName = zones.find((z) => z.zoneId === drv.zoneId)?.name.split(" ")[0] ?? "Delhi";
+                    const zName = zones.find((z) => z.zoneId === drv.zoneId)?.name.split(" ")[0] ?? "Patna";
                     return (
                       <button
                         key={drv.userId}
@@ -912,7 +932,7 @@ export default function AdminCommandCenterPage() {
                         className="bg-transparent text-xs font-normal text-sky-50 outline-none disabled:opacity-70"
                       >
                         <option value="HQ" className="bg-[#08182d] text-white">
-                          HQ · All NCT Delhi
+                          HQ · All Patna
                         </option>
                         {zones.map((z) => (
                           <option key={z.zoneId} value={`WARD:${z.zoneId}`} className="bg-[#08182d] text-white">
@@ -1080,7 +1100,7 @@ export default function AdminCommandCenterPage() {
                       <button
                         type="button"
                         onClick={() => mapActionsRef.current?.reset()}
-                        title="Recenter Delhi"
+                        title="Recenter Patna"
                         className="fp-glass flex h-8 w-8 items-center justify-center rounded-xl text-xs text-sky-100 hover:bg-white/15"
                       >
                         ◎
@@ -1321,19 +1341,25 @@ export default function AdminCommandCenterPage() {
                                     {inc.zoneName}
                                   </span>
                                 </div>
-                                {isSel && guard.allowed && nearestVols[0] && (
-                                  <button
-                                    type="button"
-                                    disabled={busy}
-                                    onClick={(e) => {
-                                      e.stopPropagation();
-                                      handleAssign(nearestVols[0]);
-                                    }}
-                                    className="mt-1.5 w-full rounded-lg bg-amber-400/85 py-1 text-[10.5px] font-medium text-slate-950 hover:bg-amber-300"
-                                  >
-                                    Assign Runner ({nearestVols[0].name})
-                                  </button>
-                                )}
+                                {isSel && guard.allowed && nearestVols
+                                  .slice()
+                                  .sort((a, b) => {
+                                    const isDriver = (id: string) => volunteers.some((unit) =>
+                                      unit.userId === id && unit.unitRole === "RELIEF_DRIVER");
+                                    return Number(isDriver(b.userId)) - Number(isDriver(a.userId));
+                                  })
+                                  .slice(0, 5)
+                                  .map((match) => (
+                                    <button
+                                      key={match.userId}
+                                      type="button"
+                                      disabled={busy}
+                                      onClick={(e) => { e.stopPropagation(); void handleAssign(match); }}
+                                      className="mt-1.5 w-full rounded-lg bg-amber-400/85 py-1 text-[10.5px] font-medium text-slate-950 hover:bg-amber-300"
+                                    >
+                                      Assign Runner ({match.name})
+                                    </button>
+                                  ))}
                               </div>
                             );
                           })}
@@ -1467,6 +1493,7 @@ export default function AdminCommandCenterPage() {
                     serviceOps.map((inc) => {
                       const nextStatus = canConfirmCampHandoff(inc) ? nextCampStatus[inc.campStatus] : undefined;
                       const isDone = inc.status === "RESOLVED";
+                      const route = demoRoutes.find((track) => track.incidentId === inc.incidentId);
                       return (
                         <div
                           key={inc.incidentId}
@@ -1482,6 +1509,7 @@ export default function AdminCommandCenterPage() {
                             <p className="truncate text-[10px] font-light text-white/50">
                               {inc.zoneName} · {inc.reliefItems?.join(", ") || inc.triage.dispatchType}
                             </p>
+                            {route && <p className="text-[10px] text-sky-200">{routeProgressLabel(route)}</p>}
                           </div>
 
                           {nextStatus ? (
@@ -1531,7 +1559,7 @@ export default function AdminCommandCenterPage() {
           >
             <div className="mb-3 flex items-center justify-between pb-2.5">
               <div>
-                <h3 className="text-base font-light text-white">NCT Delhi Ward Thermal Drop Tree</h3>
+                <h3 className="text-base font-light text-white">Patna Ward Thermal Drop Tree</h3>
                 <p className="text-xs font-light text-white/55">
                   Sorted by steepest 6-hour temperature plunge · Open-Meteo 35-pt live weather
                 </p>
@@ -1742,7 +1770,7 @@ export default function AdminCommandCenterPage() {
                   <input
                     value={advMessage}
                     onChange={(e) => setAdvMessage(e.target.value)}
-                    placeholder="e.g. Dense fog & sharp plunge in North Delhi — stay indoors"
+                    placeholder="e.g. Dense fog & sharp plunge in North Patna — stay indoors"
                     className="flex-1 rounded-xl bg-[#08182d] px-3 py-2 text-xs text-white outline-none"
                   />
                 </div>

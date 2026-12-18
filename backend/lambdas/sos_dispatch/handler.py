@@ -260,8 +260,8 @@ def _handle_list_incidents(profile: dict, query: dict) -> tuple[int, dict]:
         return 200, {"incidents": filtered}
 
     user_id = profile["userId"]
-    user_lat = float(profile.get("lat", 28.645))
-    user_lon = float(profile.get("lon", 77.2))
+    user_lat = float(profile.get("lat", 25.5941))
+    user_lon = float(profile.get("lon", 85.1376))
     user_zone = profile.get("zoneId")
     visible = []
     for inc in rows:
@@ -417,6 +417,30 @@ def _handle_assign_incident(profile: dict, incident_id: str, data: dict, now: da
     emit_event("INCIDENT_UPDATED", updated, zone_id=updated["zoneId"], now=now)
     if shelter:
         emit_event("CAMP_TASK_ASSIGNED", updated, zone_id=updated["zoneId"], now=now)
+    return 200, {"incident": updated}
+
+
+def _handle_update_details(profile: dict, incident_id: str, data: dict, now: datetime) -> tuple[int, dict]:
+    incident = get_incident(_valid_id(incident_id))
+    if incident.get("type") != "SOS" or incident.get("reporterId") != profile["userId"]:
+        raise ApiError(403, "FORBIDDEN", "Only the SOS reporter can update these details.")
+    if incident["status"] in ("RESOLVED", "DECLINED"):
+        raise ApiError(409, "INVALID_TRANSITION", "This SOS has already ended.")
+    notes = string(data, "symptomNotes", 2000).strip()
+    if not notes:
+        raise invalid("symptomNotes")
+
+    previous = incident.get("timeline") or []
+    updated = update_incident_fields(
+        incident_id,
+        {"notes": notes, "timeline": [*previous, {
+            "at": stamp(now), "event": "DETAIL_UPDATED", "detail": "Reporter added incident details",
+        }]},
+        condition_expression="#st = :observed AND #timeline = :previous",
+        extra_names={"#st": "status", "#timeline": "timeline"},
+        extra_values={":observed": incident["status"], ":previous": previous},
+    )
+    emit_event("INCIDENT_UPDATED", updated, zone_id=updated["zoneId"], now=now)
     return 200, {"incident": updated}
 
 
@@ -652,6 +676,8 @@ def dispatch(event: dict, now: datetime) -> tuple[int, dict]:
         return _handle_create_sos(profile, data, now)
     if route == "PATCH /incidents/{id}/assign":
         return _handle_assign_incident(profile, path_params.get("id", ""), data, now)
+    if route == "PATCH /incidents/{id}/details":
+        return _handle_update_details(profile, path_params.get("id", ""), data, now)
     if route == "PATCH /incidents/{id}/status":
         return _handle_update_status(profile, path_params.get("id", ""), data, now)
     if route == "PATCH /incidents/{id}/camp-status":

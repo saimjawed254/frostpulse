@@ -54,7 +54,7 @@ export default function HierarchyGraph({
   const defaultZoneId =
     adminUser.adminTier === "WARD" && adminUser.scopeId
       ? adminUser.scopeId
-      : zones.find((z) => z.riskLevel === "CRITICAL")?.zoneId || zones[0]?.zoneId || "zone_jahangirpuri";
+      : zones.find((z) => z.riskLevel === "CRITICAL")?.zoneId || zones[0]?.zoneId || "zone_kankarbagh";
 
   const [focusedZoneId, setFocusedZoneId] = useState<string>(defaultZoneId);
 
@@ -224,7 +224,7 @@ export default function HierarchyGraph({
           );
         })}
 
-        {/* Left Anchor Node: Delhi City HQ */}
+        {/* Left Anchor Node: Patna City HQ */}
         <g>
           <circle cx={hqX} cy={hqY} r={108} fill="url(#hqRingGlow)" />
           <circle
@@ -270,7 +270,7 @@ export default function HierarchyGraph({
           </text>
         </g>
 
-        {/* Middle Tier: 10 Contiguous Delhi Wards */}
+        {/* Middle Tier: 10 Contiguous Patna Wards */}
         {zonePositions.map(({ zone, y, inScope }) => {
           const isSelected = zone.zoneId === activeZone?.zoneId;
           const color = inScope ? RISK_COLOR[zone.riskLevel] : "#44403c";

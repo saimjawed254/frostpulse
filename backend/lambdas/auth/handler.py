@@ -83,7 +83,7 @@ def ensure_profile(attributes):
         "userId": sub, "name": attributes["name"], "email": attributes["email"],
         "role": "admin" if admin else "member", "volunteerMode": False,
         "available": False, "onboardingComplete": admin, "isJudgeDemo": False,
-        "lang": "en", "zoneId": "", "lat": Decimal("28.645"), "lon": Decimal("77.2"),
+        "lang": "en", "zoneId": "", "lat": Decimal("25.5941"), "lon": Decimal("85.1376"),
         "conditions": [], "skills": [], "createdAt": now, "updatedAt": now,
     }
     if admin:

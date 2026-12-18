@@ -10,8 +10,8 @@ from botocore.exceptions import ClientError
 from lambdas.websocket_alerts import fanout, handler, notifications, store
 
 NOW = datetime(2026, 12, 18, 2, 30, tzinfo=timezone.utc)
-ZONE_ID = "zone_jahangirpuri"
-OTHER_ZONE = "zone_kashmere_gate"
+ZONE_ID = "zone_kankarbagh"
+OTHER_ZONE = "zone_bankipur"
 
 USERS = {
     "usr_ramesh": {
@@ -19,8 +19,8 @@ USERS = {
         "name": "Ramesh Verma",
         "role": "member",
         "zoneId": ZONE_ID,
-        "lat": Decimal("28.7295"),
-        "lon": Decimal("77.1642"),
+        "lat": Decimal("25.59293"),
+        "lon": Decimal("85.16727"),
         "trustedContacts": [
             {"contactId": "tc_1", "name": "Vikash", "relation": "Son", "phone": "+919811004455", "email": "vikash@example.com"},
         ],
@@ -30,16 +30,16 @@ USERS = {
         "name": "Aarav Sharma",
         "role": "member",
         "zoneId": ZONE_ID,
-        "lat": Decimal("28.7310"),
-        "lon": Decimal("77.1658"),
+        "lat": Decimal("25.59443"),
+        "lon": Decimal("85.16887"),
     },
     "usr_rohit": {
         "userId": "usr_rohit",
         "name": "Rohit Mehta",
         "role": "member",
         "zoneId": OTHER_ZONE,
-        "lat": Decimal("28.6669"),
-        "lon": Decimal("77.2265"),
+        "lat": Decimal("25.6135"),
+        "lon": Decimal("85.1433"),
     },
     "adm_hq": {"userId": "adm_hq", "name": "HQ", "role": "admin", "adminTier": "HQ", "scopeId": None, "zoneId": ""},
     "adm_ward": {"userId": "adm_ward", "name": "Ward", "role": "admin", "adminTier": "WARD", "scopeId": ZONE_ID, "zoneId": ZONE_ID},
@@ -193,10 +193,10 @@ class WebsocketAlertsTest(unittest.TestCase):
                             "reporterId": "usr_ramesh",
                             "reporterName": "Ramesh Verma",
                             "zoneId": ZONE_ID,
-                            "zoneName": "Jahangirpuri",
+                            "zoneName": "Kankarbagh",
                             "notes": "Chest tightness",
-                            "lat": Decimal("28.7295"),
-                            "lon": Decimal("77.1642"),
+                            "lat": Decimal("25.59293"),
+                            "lon": Decimal("85.16727"),
                         },
                         "timestamp": "2026-12-18T02:30:00+00:00",
                     },
@@ -246,7 +246,7 @@ class WebsocketAlertsTest(unittest.TestCase):
         ses.send_email.side_effect = ClientError({"Error": {"Code": "MessageRejected"}}, "SendEmail")
         with patch.object(notifications, "_sns_client", return_value=sns), \
              patch.object(notifications, "_ses_client", return_value=ses):
-            stats = notifications.notify_2km_escalation({"incidentId": "inc_x", "zoneName": "Jahangirpuri"})
+            stats = notifications.notify_2km_escalation({"incidentId": "inc_x", "zoneName": "Kankarbagh"})
         self.assertEqual(stats, {"snsPublished": False, "emailsSent": 0})
 
 

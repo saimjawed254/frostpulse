@@ -162,7 +162,7 @@ export default function ThermalDropTree({
           <circle cx={originX} cy={originY} r={19} fill="url(#fpHeroGoldOrb)" />
           <circle cx={originX} cy={originY} r={7.5} fill="#fffbeb" />
           <text x={originX} y={originY - 43} textAnchor="middle" className="fill-amber-100/90 text-[10px] font-medium">
-            NCT Delhi Grid
+            Patna Grid
           </text>
           <text x={originX} y={originY + 50} textAnchor="middle" className="fill-white/50 text-[9px] font-light">
             Live Thermal Root
@@ -315,7 +315,7 @@ export default function ThermalDropTree({
           {(
             [
               { id: "CRITICAL", count: criticalCount, label: "Critical Plunge" },
-              { id: "ALL", count: sortedAll.length, label: "All Delhi Wards" },
+              { id: "ALL", count: sortedAll.length, label: "All Patna Wards" },
               { id: "FOG", count: fogCount, label: "Low Fog Alert" },
             ] as const
           ).map((hub) => {

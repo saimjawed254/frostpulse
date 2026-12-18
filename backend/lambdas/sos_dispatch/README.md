@@ -1,15 +1,15 @@
 # SOS Dispatch & Step Functions Escalation
 
-This module powers reactive emergency SOS intake, Haversine responder matching, Step Functions radius escalation, strict `HQ` → `WARD` → `CAMP` subsidiarity dispatch, Delhi shelter capacity lookup, and unhoused citizen outreach.
+This module powers reactive emergency SOS intake, Haversine responder matching, Step Functions radius escalation, strict `HQ` → `WARD` → `CAMP` subsidiarity dispatch, Patna shelter capacity lookup, and unhoused citizen outreach.
 
 - **60-Second SOS Idempotency:** Repeated `POST /sos` calls from the same reporter within 60 seconds return the active incident with `deduplicated: true` instead of creating duplicates.
 - **Step Functions Escalation (`sos_escalation_sm`):** `MatchResponders` checks available volunteers within `0–500m`. When responders are nearby, it emits `VOICE_CALL_INCOMING`, waits (`8s` when `demoFastMode=true`, `30s` otherwise), re-checks DynamoDB status, and promotes unanswered incidents to `ESCALATED_2KM`. When `0` responders are within `500m`, the incident starts at `ESCALATED_2KM`.
 - **Subsidiarity Enforcement:**
   - Members can self-accept unassigned incidents (`volunteerMode`/`available` enabled) and transition `EN_ROUTE` / `RESOLVED` / `DECLINED`.
   - `WARD` coordinators dispatch and update incidents inside their own `scopeId` (`zoneId`) and can request HQ backup.
-  - `HQ` admins can view all of Delhi and dispatch **only** after `hqBackupRequested` is `true`.
+  - `HQ` admins can view all of Patna and dispatch **only** after `hqBackupRequested` is `true`.
   - `CAMP` desks exclusively update `campStatus` (`PREPARING` → `HANDED_OVER` → `ARRIVED`) for incidents assigned to their `targetShelterId`.
-- **Shelters & Unhoused Outreach:** `FrostPulse_Shelters` seeds the canonical 34 Delhi shelters on first read (`shelters.json` + zone offsets). `POST /reports/unhoused` matches the nearest open shelter with available beds (`campStatus = "NOTIFIED"`) and optionally issues a 5-minute S3 presigned `PUT` URL for photo uploads.
+- **Shelters & Unhoused Outreach:** `FrostPulse_Shelters` seeds the canonical 34 Patna shelters on first read (`shelters.json` + zone offsets). `POST /reports/unhoused` matches the nearest open shelter with available beds (`campStatus = "NOTIFIED"`) and optionally issues a 5-minute S3 presigned `PUT` URL for photo uploads.
 - **Realtime Integration Hook:** `events.py` queues `SOS_CREATED`, `VOICE_CALL_INCOMING`, `ESCALATION_2KM`, `CAMP_TASK_ASSIGNED`, and `INCIDENT_UPDATED` in polling mode today and invokes `WEBSOCKET_ALERTS_FUNCTION_ARN` asynchronously once `websocket_alerts` is deployed.
 
 ## HTTP routes
@@ -58,7 +58,7 @@ npm run build
 
 1. Validate and deploy the root stack (`sam validate --lint -t infra/template.yaml`, `sam build -t infra/template.yaml`, `sam deploy --guided`). Confirm `FrostPulse_Shelters` and `SosEscalationStateMachineArn` are created cleanly.
 2. In `frontend/.env.local`, set `NEXT_PUBLIC_API_URL` to `HttpApiUrl`, `NEXT_PUBLIC_USE_MOCK=false`, `NEXT_PUBLIC_ENABLE_JUDGE_DEMO=false`, and `NEXT_PUBLIC_ENABLE_SOS_DISPATCH=true` (alongside `NEXT_PUBLIC_ENABLE_WEATHER` / `NEXT_PUBLIC_ENABLE_AI_VOICE` if testing those modules).
-3. Verify `GET /shelters` returns the 34 seeded Delhi shelters and sorts by `distanceM` when `?lat=&lon=` are supplied.
+3. Verify `GET /shelters` returns the 34 seeded Patna shelters and sorts by `distanceM` when `?lat=&lon=` are supplied.
 4. Trigger `POST /sos` from a member account, verify 60-second deduplication on a repeat tap, and confirm `SosEscalationStateMachine` transitions unanswered incidents to `ESCALATED_2KM` after the wait window.
 5. Verify `HQ` receives `403 FORBIDDEN` when attempting to dispatch a local incident before `WARD` calls `POST /incidents/{id}/request-backup`, and succeeds afterward.
 6. Confirm a `CAMP` account can update `campStatus` only on incidents assigned to its `scopeId`, and `POST /reports/unhoused` returns `nearestShelter` (and `photoUploadUrl` when `hasPhoto: true`).

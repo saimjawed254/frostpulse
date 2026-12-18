@@ -8,8 +8,8 @@ from unittest.mock import MagicMock, patch
 from lambdas.sos_dispatch import escalation, events, handler, matching, store
 
 NOW = datetime(2026, 12, 18, 1, 30, tzinfo=timezone.utc)
-ZONE_ID = "zone_jahangirpuri"
-OTHER_ZONE_ID = "zone_kashmere_gate"
+ZONE_ID = "zone_kankarbagh"
+OTHER_ZONE_ID = "zone_bankipur"
 
 USERS = {
     "usr_ramesh": {
@@ -22,8 +22,8 @@ USERS = {
         "onboardingComplete": True,
         "isJudgeDemo": False,
         "zoneId": ZONE_ID,
-        "lat": Decimal("28.7295"),
-        "lon": Decimal("77.1642"),
+        "lat": Decimal("25.59293"),
+        "lon": Decimal("85.16727"),
         "age": 74,
         "conditions": ["HYPERTENSION", "LIVING_ALONE"],
         "medicalInstructions": "Takes Amlodipine 5mg daily",
@@ -39,8 +39,8 @@ USERS = {
         "onboardingComplete": True,
         "isJudgeDemo": False,
         "zoneId": ZONE_ID,
-        "lat": Decimal("28.7310"),
-        "lon": Decimal("77.1658"),
+        "lat": Decimal("25.59443"),
+        "lon": Decimal("85.16887"),
         "age": 29,
         "conditions": [],
         "skills": ["First Aid"],
@@ -55,8 +55,8 @@ USERS = {
         "onboardingComplete": True,
         "isJudgeDemo": False,
         "zoneId": OTHER_ZONE_ID,
-        "lat": Decimal("28.6669"),
-        "lon": Decimal("77.2265"),
+        "lat": Decimal("25.6135"),
+        "lon": Decimal("85.1433"),
         "age": 33,
         "conditions": [],
         "skills": ["Blanket Van"],
@@ -185,9 +185,9 @@ class FakeTables:
                 "reporterId": "usr_ramesh",
                 "reporterName": "Ramesh Verma",
                 "zoneId": ZONE_ID,
-                "zoneName": "Jahangirpuri",
-                "lat": Decimal("28.7295"),
-                "lon": Decimal("77.1642"),
+                "zoneName": "Kankarbagh",
+                "lat": Decimal("25.59293"),
+                "lon": Decimal("85.16727"),
                 "notes": "Need BP medicine",
                 "campStatus": "NONE",
                 "hqBackupRequested": False,
@@ -265,17 +265,17 @@ class SosDispatchTest(unittest.TestCase):
         return res["statusCode"], json.loads(res["body"])
 
     def test_public_shelters_seeds_and_sorts_by_distance(self):
-        status, body = self._call(_api_event("GET /shelters", query={"lat": "28.732", "lon": "77.166"}))
+        status, body = self._call(_api_event("GET /shelters", query={"lat": "25.59543", "lon": "85.16907"}))
         self.assertEqual(status, 200)
         self.assertEqual(len(body["shelters"]), 34)
         self.assertEqual(body["shelters"][0]["shelterId"], "shl_01")
         self.assertIn("distanceM", body["shelters"][0])
 
-        bad_status, _ = self._call(_api_event("GET /shelters", query={"lat": "28.732"}))
+        bad_status, _ = self._call(_api_event("GET /shelters", query={"lat": "25.59543"}))
         self.assertEqual(bad_status, 400)
 
     def test_sos_creation_deduplication_and_immediate_2km_when_no_nearby_volunteers(self):
-        payload = {"lat": 28.7295, "lon": 77.1642, "lang": "en", "symptomNotes": "Chest tightness", "demoFastMode": True}
+        payload = {"lat": 25.59293, "lon": 85.16727, "lang": "en", "symptomNotes": "Chest tightness", "demoFastMode": True}
         status, body = self._call(_api_event("POST /sos", user_id="usr_ramesh", body=payload))
         self.assertEqual(status, 201)
         self.assertFalse(body["deduplicated"])
@@ -292,16 +292,16 @@ class SosDispatchTest(unittest.TestCase):
 
         # Remote zone with 0 responders in 500m -> immediate ESCALATED_2KM
         self.emitted.clear()
-        far_payload = {"lat": 28.5742, "lon": 77.0554, "lang": "en", "symptomNotes": "Severe shivering"}
+        far_payload = {"lat": 25.6085, "lon": 85.084, "lang": "en", "symptomNotes": "Severe shivering"}
         status3, body3 = self._call(_api_event("POST /sos", user_id="usr_ramesh", body=far_payload), now=NOW + timedelta(seconds=90))
         self.assertEqual(status3, 201)
         self.assertEqual(body3["incident"]["status"], "ESCALATED_2KM")
         self.assertEqual([e[0] for e in self.emitted], ["SOS_CREATED", "ESCALATION_2KM"])
 
     def test_subsidiarity_rules_for_ward_hq_camp_and_volunteer(self):
-        # Create an SOS in Jahangirpuri
+        # Create an SOS in Kankarbagh
         _, created = self._call(_api_event("POST /sos", user_id="usr_ramesh", body={
-            "lat": 28.7295, "lon": 77.1642, "symptomNotes": "Fall",
+            "lat": 25.59293, "lon": 85.16727, "symptomNotes": "Fall",
         }))
         inc_id = created["incident"]["incidentId"]
 
@@ -370,7 +370,7 @@ class SosDispatchTest(unittest.TestCase):
 
     def test_command_center_blocks_cross_ward_dispatch_and_hq_resolution_without_backup(self):
         _, response = self._call(_api_event("POST /sos", user_id="usr_ramesh", body={
-            "lat": 28.7295, "lon": 77.1642, "symptomNotes": "Fall",
+            "lat": 25.59293, "lon": 85.16727, "symptomNotes": "Fall",
         }))
         path = {"id": response["incident"]["incidentId"]}
 
@@ -386,6 +386,24 @@ class SosDispatchTest(unittest.TestCase):
                                         body={"status": "RESOLVED"}))
         self.assertEqual(code, 403)
 
+    def test_only_sos_reporter_can_update_open_incident_details(self):
+        _, created = self._call(_api_event("POST /sos", user_id="usr_ramesh", body={
+            "lat": 25.59293, "lon": 85.16727, "symptomNotes": "Fall",
+        }))
+        path = {"id": created["incident"]["incidentId"]}
+        route = "PATCH /incidents/{id}/details"
+        body = {"symptomNotes": "Can someone meet me at the south entrance?"}
+        code, _ = self._call(_api_event(route, user_id="usr_aarav", path_params=path, body=body))
+        self.assertEqual(code, 403)
+        code, response = self._call(_api_event(route, user_id="usr_ramesh", path_params=path, body=body))
+        self.assertEqual(code, 200)
+        self.assertEqual(response["incident"]["notes"], body["symptomNotes"])
+        self.assertEqual(response["incident"]["timeline"][-1]["event"], "DETAIL_UPDATED")
+        self._call(_api_event("PATCH /incidents/{id}/status", user_id="usr_ramesh",
+                              path_params=path, body={"status": "RESOLVED"}))
+        code, _ = self._call(_api_event(route, user_id="usr_ramesh", path_params=path, body=body))
+        self.assertEqual(code, 409)
+
     def test_incidents_feed_includes_med_check_and_excludes_weather_records(self):
         st, body = self._call(_api_event("GET /incidents", user_id="adm_hq", query={"status": "ACTIVE"}))
         self.assertEqual(st, 200)
@@ -398,7 +416,7 @@ class SosDispatchTest(unittest.TestCase):
         s3_mock.generate_presigned_url.return_value = "https://s3.example/put-photo"
         with patch.object(handler, "_s3_client", return_value=s3_mock):
             st, body = self._call(_api_event("POST /reports/unhoused", user_id="usr_aarav", body={
-                "lat": 28.732, "lon": 77.166, "peopleCount": 2,
+                "lat": 25.59543, "lon": 85.16907, "peopleCount": 2,
                 "needsBlanket": True, "needsMedical": False, "notes": "Near metro pillar", "hasPhoto": True,
             }))
         self.assertEqual(st, 201)
@@ -408,7 +426,7 @@ class SosDispatchTest(unittest.TestCase):
 
     def test_step_functions_escalation_tasks(self):
         _, created = self._call(_api_event("POST /sos", user_id="usr_ramesh", body={
-            "lat": 28.7295, "lon": 77.1642, "symptomNotes": "Breathing trouble", "demoFastMode": True,
+            "lat": 25.59293, "lon": 85.16727, "symptomNotes": "Breathing trouble", "demoFastMode": True,
         }))
         inc_id = created["incident"]["incidentId"]
 

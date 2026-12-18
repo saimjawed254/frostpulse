@@ -20,23 +20,23 @@ _FLAGSHIP_SHELTERS = json.loads(
     parse_float=Decimal,
 )
 _EXTRA_SHELTER_OFFSETS = (
-    (Decimal("0.012"), Decimal("-0.011"), "SHELTER", "DUSIB Night Shelter"),
+    (Decimal("0.012"), Decimal("-0.011"), "SHELTER", "Demo Relief Network Night Shelter"),
     (Decimal("-0.013"), Decimal("0.014"), "RELIEF_CAMP", "Winter Relief Tent"),
     (Decimal("0.006"), Decimal("0.018"), "CLINIC", "24x7 Polyclinic"),
 )
 
 
 def default_shelters() -> list[dict]:
-    """Build the canonical 34 Delhi shelters matching the frontend catalog."""
+    """Build the canonical 34 Patna shelters matching the frontend catalog."""
     shelters = [dict(row) for row in _FLAGSHIP_SHELTERS]
     for zi, zone in enumerate(ANCHORS):
         for si, (d_lat, d_lon, s_type, label) in enumerate(_EXTRA_SHELTER_OFFSETS):
             org = (
-                "Delhi Health Dept"
+                "Demo Health Desk"
                 if s_type == "CLINIC"
-                else "Red Cross / NGO"
+                else "Demo Relief Desk"
                 if s_type == "RELIEF_CAMP"
-                else "DUSIB Delhi"
+                else "Demo Relief Network Patna"
             )
             shelters.append({
                 "shelterId": f"shl_auto_{zi}_{si}",

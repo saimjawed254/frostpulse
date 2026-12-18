@@ -1,12 +1,12 @@
 [
-  {"zoneId": "zone_jahangirpuri", "name": "Jahangirpuri", "wardCode": "N-04", "lat": 28.7299, "lon": 77.1636, "radiusM": 1800},
-  {"zoneId": "zone_kashmere_gate", "name": "Kashmere Gate", "wardCode": "C-02", "lat": 28.6675, "lon": 77.2282, "radiusM": 1500},
-  {"zoneId": "zone_seemapuri", "name": "Seemapuri", "wardCode": "NE-11", "lat": 28.6865, "lon": 77.3264, "radiusM": 1700},
-  {"zoneId": "zone_anand_vihar", "name": "Anand Vihar", "wardCode": "E-09", "lat": 28.6469, "lon": 77.316, "radiusM": 1600},
-  {"zoneId": "zone_nizamuddin", "name": "Nizamuddin", "wardCode": "SE-07", "lat": 28.5916, "lon": 77.2507, "radiusM": 1600},
-  {"zoneId": "zone_okhla", "name": "Okhla Phase II", "wardCode": "S-12", "lat": 28.5355, "lon": 77.2732, "radiusM": 1700},
-  {"zoneId": "zone_civil_lines", "name": "Civil Lines", "wardCode": "C-05", "lat": 28.695, "lon": 77.215, "radiusM": 1500},
-  {"zoneId": "zone_rohini", "name": "Rohini Sector 11", "wardCode": "NW-03", "lat": 28.7383, "lon": 77.1135, "radiusM": 1800},
-  {"zoneId": "zone_karol_bagh", "name": "Karol Bagh", "wardCode": "W-08", "lat": 28.6514, "lon": 77.155, "radiusM": 1500},
-  {"zoneId": "zone_dwarka", "name": "Dwarka Sector 9", "wardCode": "SW-06", "lat": 28.5742, "lon": 77.0554, "radiusM": 1900}
+  {"zoneId": "zone_kankarbagh", "name": "Kankarbagh", "wardCode": "PT-01", "lat": 25.59333, "lon": 85.16667, "radiusM": 1800},
+  {"zoneId": "zone_bankipur", "name": "Bankipur", "wardCode": "PT-02", "lat": 25.6141, "lon": 85.145, "radiusM": 1500},
+  {"zoneId": "zone_patna_city", "name": "Patna City", "wardCode": "PT-03", "lat": 25.595, "lon": 85.221, "radiusM": 1700},
+  {"zoneId": "zone_kumhrar", "name": "Kumhrar", "wardCode": "PT-04", "lat": 25.5916, "lon": 85.1863, "radiusM": 1600},
+  {"zoneId": "zone_rajendra_nagar", "name": "Rajendra Nagar", "wardCode": "PT-05", "lat": 25.6032, "lon": 85.1627, "radiusM": 1600},
+  {"zoneId": "zone_transport_nagar", "name": "Transport Nagar", "wardCode": "PT-06", "lat": 25.578, "lon": 85.193, "radiusM": 1700},
+  {"zoneId": "zone_gandhi_maidan", "name": "Gandhi Maidan", "wardCode": "PT-07", "lat": 25.6125, "lon": 85.1411, "radiusM": 1500},
+  {"zoneId": "zone_digha", "name": "Digha", "wardCode": "PT-08", "lat": 25.6459, "lon": 85.0952, "radiusM": 1800},
+  {"zoneId": "zone_patliputra", "name": "Patliputra Colony", "wardCode": "PT-09", "lat": 25.626, "lon": 85.1125, "radiusM": 1500},
+  {"zoneId": "zone_khajpura", "name": "Khajpura", "wardCode": "PT-10", "lat": 25.6085, "lon": 85.084, "radiusM": 1900}
 ]

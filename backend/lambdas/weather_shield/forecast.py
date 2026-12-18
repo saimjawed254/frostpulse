@@ -10,7 +10,7 @@ from urllib.request import urlopen
 
 ANCHORS = json.loads(Path(__file__).with_name("anchors.json").read_text(encoding="utf-8"), parse_float=Decimal)
 ANCHOR_COORDS = [(zone["lat"], zone["lon"]) for zone in ANCHORS]
-GRID_COORDS = [(round(28.48 + row * 0.085, 4), round(76.94 + col * 0.095, 4))
+GRID_COORDS = [(round(25.570 + row * 0.019, 4), round(85.075 + col * 0.041, 4))
                for row in range(5) for col in range(5)]
 METRICS = ("lat", "lon", "tempC", "feelsLikeC", "deltaT6h", "visibilityM")
 
