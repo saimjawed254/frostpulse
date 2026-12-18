@@ -13,6 +13,7 @@ interface ServicesLogModalProps {
   busy: boolean;
   onClose: () => void;
   onLocateIncident: (inc: Incident) => void;
+  canMarkCompleted: (incident: Incident) => boolean;
   onMarkCompleted: (incidentId: string) => void;
 }
 
@@ -51,12 +52,13 @@ export default function ServicesLogModal({
   busy,
   onClose,
   onLocateIncident,
+  canMarkCompleted,
   onMarkCompleted,
 }: ServicesLogModalProps) {
   const [tab, setTab] = useState<LogTab>("ALL");
   const [selectedId, setSelectedId] = useState<string>(incidents[0]?.incidentId ?? "");
 
-  const ongoing = useMemo(() => incidents.filter((i) => i.status !== "RESOLVED"), [incidents]);
+  const ongoing = useMemo(() => incidents.filter((i) => i.status !== "RESOLVED" && i.status !== "DECLINED"), [incidents]);
   const completed = useMemo(() => incidents.filter((i) => i.status === "RESOLVED"), [incidents]);
   const withCamps = useMemo(() => incidents.filter((i) => Boolean(i.targetShelterId)), [incidents]);
 
@@ -286,7 +288,7 @@ export default function ServicesLogModal({
                   >
                     Locate on Map
                   </button>
-                  {active.status !== "RESOLVED" && (
+                  {canMarkCompleted(active) && (
                     <button
                       type="button"
                       disabled={busy}

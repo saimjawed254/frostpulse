@@ -275,7 +275,8 @@ export function isInJurisdiction(
   admin: UserProfile | null
 ): boolean {
   if (!admin || admin.role !== "admin") return false;
-  if (!admin.adminTier || admin.adminTier === "HQ") return true;
+  if (admin.adminTier === "HQ") return true;
+  if (!admin.scopeId) return false;
   if (admin.adminTier === "WARD") return target.zoneId === admin.scopeId;
   if (admin.adminTier === "CAMP") {
     return (
