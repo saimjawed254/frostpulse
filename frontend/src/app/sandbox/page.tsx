@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { DEMO_AUTH } from "@/lib/apiClient";
 import { DEMO_ROLES, DEMO_ZONE, demoHref, type DemoRole } from "@/lib/demoRoles";
 import { makeMockJudgeUser } from "@/lib/mockData";
@@ -10,6 +10,46 @@ import {
   mockTriggerColdSnap, mockTriggerZoneCheckin, readDb, writeDb,
 } from "@/lib/mockStore";
 import { startDemoParticipant } from "@/lib/simEngine";
+
+function SandboxFrame({ role }: { role: DemoRole }) {
+  const frameSlot = useRef<HTMLDivElement>(null);
+  const [scale, setScale] = useState(0);
+  const isMobileView = DEMO_ROLES[role].route === "/app";
+  const width = isMobileView ? 390 : 1280;
+  const height = isMobileView ? 844 : 800;
+
+  useEffect(() => {
+    const slot = frameSlot.current;
+    if (!slot) return;
+
+    const fit = (availableWidth: number, availableHeight: number) => {
+      setScale(Math.min(availableWidth / width, availableHeight / height));
+    };
+    fit(slot.clientWidth, slot.clientHeight);
+    const observer = new ResizeObserver(([entry]) => {
+      fit(entry.contentRect.width, entry.contentRect.height);
+    });
+    observer.observe(slot);
+    return () => observer.disconnect();
+  }, [width, height]);
+
+  return (
+    <div ref={frameSlot} className="relative aspect-[16/10] overflow-hidden bg-[#030812]">
+      <iframe
+        name={`frostpulse-demo-${role}`}
+        title={DEMO_ROLES[role].title}
+        src={demoHref(role)}
+        width={width}
+        height={height}
+        className="absolute left-1/2 top-1/2 block max-w-none border-0"
+        style={{
+          transform: `translate(-50%, -50%) scale(${scale})`,
+          visibility: scale ? "visible" : "hidden",
+        }}
+      />
+    </div>
+  );
+}
 
 export default function SandboxPage() {
   const [desk, setDesk] = useState<"hq" | "camp">("hq");
@@ -66,22 +106,23 @@ export default function SandboxPage() {
         </div>
         <p className="ml-auto text-xs text-sky-200" role="status">{status}</p>
       </header>
-      <div className="grid gap-3 lg:grid-cols-2">
-        {roles.map((role, panelIndex) => (
-          <section key={role} className="min-w-0 overflow-hidden rounded-xl border border-slate-700">
-            <div className="flex items-center justify-between bg-slate-900 px-3 py-2 text-sm">
-              <h2>{DEMO_ROLES[role].title}</h2>
-              <div className="flex items-center gap-3">
-                {panelIndex === 3 && <button onClick={() => setDesk(desk === "hq" ? "camp" : "hq")}>
-                  Switch to {desk === "hq" ? "Shelter desk" : "City HQ"}
-                </button>}
-                <Link href={demoHref(role)} target="_blank" className="text-sky-300">Open full view</Link>
+      <div className="overflow-x-auto pb-2">
+        <div className="mx-auto grid w-full min-w-[60rem] max-w-[max(60rem,calc((100dvh-9rem)*1.6))] grid-cols-2 gap-3">
+          {roles.map((role, panelIndex) => (
+            <section key={role} className="min-w-0 overflow-hidden rounded-xl border border-slate-700">
+              <div className="flex items-center justify-between bg-slate-900 px-3 py-2 text-sm">
+                <h2>{DEMO_ROLES[role].title}</h2>
+                <div className="flex items-center gap-3">
+                  {panelIndex === 3 && <button onClick={() => setDesk(desk === "hq" ? "camp" : "hq")}>
+                    Switch to {desk === "hq" ? "Shelter desk" : "City HQ"}
+                  </button>}
+                  <Link href={demoHref(role)} target="_blank" className="text-sky-300">Open full view</Link>
+                </div>
               </div>
-            </div>
-            <iframe name={`frostpulse-demo-${role}`} title={DEMO_ROLES[role].title} src={demoHref(role)}
-              className="block h-[min(75dvh,720px)] min-h-[520px] w-full border-0" />
-          </section>
-        ))}
+              <SandboxFrame role={role} />
+            </section>
+          ))}
+        </div>
       </div>
     </main>
   );
