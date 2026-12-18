@@ -367,6 +367,40 @@ export function mockUpdateIncidentStatus(
   return updated!;
 }
 
+export function mockUpdateIncidentDetails(
+  incidentId: string,
+  payload: { symptomNotes: string; actorId: string }
+): Incident | null {
+  const db = readDb();
+  let updated: Incident | null = null;
+  db.incidents = db.incidents.map((inc) => {
+    if (inc.incidentId !== incidentId) return inc;
+    const trimmed = payload.symptomNotes.trim();
+    updated = {
+      ...inc,
+      notes: trimmed || inc.notes,
+      triage: {
+        ...inc.triage,
+        englishVoiceScript: trimmed
+          ? `Emergency alert in ${inc.zoneName}: ${inc.reporterName} updated symptoms — ${trimmed}.`
+          : inc.triage.englishVoiceScript,
+      },
+      timeline: [
+        ...inc.timeline,
+        {
+          at: new Date().toISOString(),
+          event: "DETAIL_UPDATED",
+          detail: trimmed || "Symptom context added",
+        },
+      ],
+    };
+    return updated;
+  });
+  writeDb(db);
+  if (updated) broadcastMockEvent("INCIDENT_UPDATED", updated);
+  return updated;
+}
+
 export function mockUpdateCampStatus(
   incidentId: string,
   payload: { campStatus: CampStatus; note?: string }

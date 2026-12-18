@@ -277,6 +277,9 @@ def _handle_list_incidents(profile: dict, query: dict) -> tuple[int, dict]:
         if inc.get("reporterId") == user_id or assigned == user_id:
             visible.append(inc)
             continue
+        # Tier-2 Unhoused outreach reports route to Admin/Shelter desks only, not neighbor members
+        if inc.get("type") == "UNHOUSED":
+            continue
         if inc.get("status") in ("OPEN", "RINGING_500M", "ESCALATED_2KM"):
             if inc.get("zoneId") == user_zone or haversine_m(user_lat, user_lon, float(inc["lat"]), float(inc["lon"])) <= 2000:
                 visible.append(inc)
@@ -425,11 +428,13 @@ def _handle_update_status(profile: dict, incident_id: str, data: dict, now: date
 
     assigned_vol = incident.get("assignedVolunteer") or {}
     assigned_id = assigned_vol.get("userId")
+    reporter_id = incident.get("reporterId")
     role = profile.get("role")
 
     if role == "member":
-        if assigned_id != profile["userId"]:
-            raise ApiError(403, "FORBIDDEN", "Only the assigned responder can update this incident.")
+        is_reporter_resolving = reporter_id == profile["userId"] and new_status == "RESOLVED"
+        if assigned_id != profile["userId"] and not is_reporter_resolving:
+            raise ApiError(403, "FORBIDDEN", "Only the assigned responder or reporter can resolve this incident.")
     elif role == "admin":
         tier = profile.get("adminTier")
         if tier == "CAMP":

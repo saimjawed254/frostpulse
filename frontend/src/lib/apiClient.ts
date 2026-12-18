@@ -15,6 +15,7 @@ import {
   mockTriggerColdSnap,
   mockTriggerZoneCheckin,
   mockUpdateCampStatus,
+  mockUpdateIncidentDetails,
   mockUpdateIncidentStatus,
   readDb,
   writeDb,
@@ -451,6 +452,16 @@ export const api = {
         return res.incident;
       }
       return mockUpdateIncidentStatus(incidentId, payload);
+    },
+
+    async updateDetails(
+      incidentId: string,
+      payload: { symptomNotes: string; actorId: string }
+    ): Promise<Incident | null> {
+      if (!LIVE_ENDPOINTS.dispatch) {
+        return mockUpdateIncidentDetails(incidentId, payload);
+      }
+      return null;
     },
 
     async updateCampStatus(
