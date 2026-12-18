@@ -29,20 +29,35 @@ export function HomeNavbar() {
   useEffect(() => {
     gsap.registerPlugin(ScrollTrigger);
 
-    const checkSurface = () => {
-      const probeY = 36;
-      const inDark = DARK_SECTION_IDS.some((id) => {
+    // Cache dark band document top/bottom offsets so scroll listener never forces layout reflow
+    let darkRanges: Array<[number, number]> = [];
+    const measureDarkRanges = () => {
+      const scrollY = window.scrollY;
+      darkRanges = DARK_SECTION_IDS.map((id) => {
         const el = document.getElementById(id);
-        if (!el) return false;
+        if (!el) return null;
         const r = el.getBoundingClientRect();
-        return r.top <= probeY && r.bottom > probeY;
-      });
-      setOnDarkSurface(inDark);
+        return [r.top + scrollY, r.bottom + scrollY] as [number, number];
+      }).filter((range): range is [number, number] => range !== null);
     };
 
-    checkSurface();
+    const checkSurface = () => {
+      const probeDocY = window.scrollY + 36;
+      const inDark = darkRanges.some(([top, bottom]) => top <= probeDocY && bottom > probeDocY);
+      setOnDarkSurface((prev) => (prev === inDark ? prev : inDark));
+    };
+
+    const onRefresh = () => {
+      measureDarkRanges();
+      checkSurface();
+    };
+
+    onRefresh();
+    const ro = new ResizeObserver(onRefresh);
+    ro.observe(document.body);
+    ScrollTrigger.addEventListener("refresh", onRefresh);
     window.addEventListener("scroll", checkSurface, { passive: true });
-    window.addEventListener("resize", checkSurface, { passive: true });
+    window.addEventListener("resize", onRefresh, { passive: true });
 
     const triggers: ScrollTrigger[] = [];
     NAV_ITEMS.forEach((item) => {
@@ -60,8 +75,10 @@ export function HomeNavbar() {
     });
 
     return () => {
+      ro.disconnect();
+      ScrollTrigger.removeEventListener("refresh", onRefresh);
       window.removeEventListener("scroll", checkSurface);
-      window.removeEventListener("resize", checkSurface);
+      window.removeEventListener("resize", onRefresh);
       triggers.forEach((t) => t.kill());
     };
   }, []);

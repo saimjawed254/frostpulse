@@ -258,7 +258,7 @@ export function InkSeamBridge({
     const resize = () => {
       const width = host.clientWidth || window.innerWidth;
       const height = above + below;
-      const dpr = Math.min(1.5, window.devicePixelRatio || 1);
+      const dpr = Math.min(1.25, window.devicePixelRatio || 1);
       canvas.width = Math.max(1, Math.round(width * dpr));
       canvas.height = Math.max(1, Math.round(height * dpr));
       size = [width, height];
@@ -272,17 +272,26 @@ export function InkSeamBridge({
     let lastTime = gsap.ticker.time;
     let lastRenderedTravel = NaN;
     let lastRenderedVelocity = NaN;
+    let lastTexUpload = 0;
+    let nearViewport = true;
+    let srcCanvasCache: HTMLCanvasElement | null = null;
 
-    const renderFrame = () => {
+    const renderFrame = (timeSec: number) => {
       if (gl.isContextLost()) return;
-      let hasLiveTex = false;
+      let hasLiveTex = Boolean(srcCanvasCache);
       if (topSourceSelector && topTex) {
-        const srcCanvas = document.querySelector<HTMLCanvasElement>(topSourceSelector);
-        if (srcCanvas && srcCanvas.width > 0 && srcCanvas.height > 0) {
-          gl.activeTexture(gl.TEXTURE0);
-          gl.bindTexture(gl.TEXTURE_2D, topTex);
-          gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, srcCanvas);
+        if (!srcCanvasCache || !srcCanvasCache.isConnected) {
+          srcCanvasCache = document.querySelector<HTMLCanvasElement>(topSourceSelector);
+        }
+        const nowMs = timeSec * 1000;
+        if (srcCanvasCache && srcCanvasCache.width > 0 && srcCanvasCache.height > 0) {
           hasLiveTex = true;
+          if (nowMs - lastTexUpload >= 32) {
+            gl.activeTexture(gl.TEXTURE0);
+            gl.bindTexture(gl.TEXTURE_2D, topTex);
+            gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, srcCanvasCache);
+            lastTexUpload = nowMs;
+          }
         }
       }
 
@@ -308,6 +317,13 @@ export function InkSeamBridge({
     };
 
     const onTick = (time: number) => {
+      // Skip layout reads & WebGL passes completely when seam is far offscreen
+      if (!nearViewport && !Number.isNaN(lastRenderedTravel)) {
+        lastScrollY = window.scrollY;
+        lastTime = time;
+        return;
+      }
+
       const dt = Math.max(time - lastTime, 1 / 120);
       const scrollY = window.scrollY;
       const instantSpeed = (scrollY - lastScrollY) / dt;
@@ -324,14 +340,27 @@ export function InkSeamBridge({
 
       const inView = rect.top - above < vh && rect.top + below > 0;
       if (!inView && !Number.isNaN(lastRenderedTravel)) return;
-      // Keep animated Hero canvas texture fresh whenever Seam 01 is in view with progress > 0
-      const liveTexRefresh = Boolean(topSourceSelector) && inView && progress > 0.001;
+      // Keep animated Hero canvas texture fresh (throttled ~30fps) whenever Seam 01 is visible
+      const liveTexRefresh =
+        Boolean(topSourceSelector) && inView && progress > 0.001 && time * 1000 - lastTexUpload >= 32;
       if (!liveTexRefresh && travel === lastRenderedTravel && velocity === lastRenderedVelocity) return;
 
       lastRenderedTravel = travel;
       lastRenderedVelocity = velocity;
-      renderFrame();
+      renderFrame(time);
     };
+
+    const io = new IntersectionObserver(
+      ([entry]) => {
+        nearViewport = entry.isIntersecting;
+        if (nearViewport) {
+          lastRenderedTravel = NaN;
+          onTick(gsap.ticker.time);
+        }
+      },
+      { rootMargin: "240px 0px" }
+    );
+    io.observe(host);
 
     const onResize = () => {
       resize();
@@ -347,6 +376,7 @@ export function InkSeamBridge({
 
     return () => {
       gsap.ticker.remove(onTick);
+      io.disconnect();
       ro.disconnect();
       window.removeEventListener("resize", onResize);
       if (topTex) gl.deleteTexture(topTex);

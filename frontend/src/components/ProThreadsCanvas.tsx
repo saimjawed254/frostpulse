@@ -833,16 +833,35 @@ export function ProThreadsCanvas({
     let dirty = true;
     const resize = () => {
       const box = canvas.getBoundingClientRect();
-      const density = (window.devicePixelRatio || 1) * quality;
+      const density = Math.min(1.5, window.devicePixelRatio || 1) * quality;
       canvas.width = Math.max(1, Math.round(box.width * density));
       canvas.height = Math.max(1, Math.round(box.height * density));
       dirty = true;
     };
 
     let visible = true;
-    const io = new IntersectionObserver(([entry]) => {
-      visible = entry.isIntersecting;
-    });
+    let rafId: number | null = null;
+    let last: number | null = null;
+
+    const scheduleFrame = () => {
+      if (rafId === null && visible && !document.hidden) {
+        last = null;
+        rafId = requestAnimationFrame(frame);
+      }
+    };
+
+    const io = new IntersectionObserver(
+      ([entry]) => {
+        visible = entry.isIntersecting;
+        if (visible) {
+          scheduleFrame();
+        } else if (rafId !== null) {
+          cancelAnimationFrame(rafId);
+          rafId = null;
+        }
+      },
+      { rootMargin: "120px 0px" }
+    );
     io.observe(canvas);
 
     let display = 1000 / 60;
@@ -857,6 +876,7 @@ export function ProThreadsCanvas({
     draw();
 
     const onPointerMove = (e: PointerEvent) => {
+      if (!visible) return;
       pointer.tx = (e.clientX / window.innerWidth) * 2 - 1;
       pointer.ty = (e.clientY / window.innerHeight) * 2 - 1;
       if (enableSquareLens) {
@@ -864,6 +884,7 @@ export function ProThreadsCanvas({
         lensMouse.tx = ((e.clientX - box.left) / Math.max(1, box.width)) * 2 - 1;
         lensMouse.ty = -((e.clientY - box.top) / Math.max(1, box.height)) * 2 + 1;
       }
+      scheduleFrame();
     };
     const onKeyDown = (e: KeyboardEvent) => {
       if (!allowSpacePause || e.metaKey || e.ctrlKey || e.altKey) return;
@@ -872,16 +893,28 @@ export function ProThreadsCanvas({
       if (e.key === " ") {
         paused = !paused;
         dirty = true;
+        scheduleFrame();
         e.preventDefault();
       }
     };
-    window.addEventListener("pointermove", onPointerMove);
+    const onVisibilityChange = () => {
+      if (document.hidden) {
+        if (rafId !== null) {
+          cancelAnimationFrame(rafId);
+          rafId = null;
+        }
+      } else if (visible) {
+        scheduleFrame();
+      }
+    };
+    window.addEventListener("pointermove", onPointerMove, { passive: true });
+    document.addEventListener("visibilitychange", onVisibilityChange);
     if (allowSpacePause) window.addEventListener("keydown", onKeyDown);
 
-    let rafId = 0;
-    let last: number | null = null;
     const frame = (now: number) => {
-      rafId = requestAnimationFrame(frame);
+      rafId = null;
+      if (!visible || document.hidden) return;
+
       const dt = last === null ? 0 : Math.min(0.1, (now - last) / 1000);
       last = now;
       if (!paused) clock += dt * DEFAULTS.speed;
@@ -914,32 +947,38 @@ export function ProThreadsCanvas({
         (enableSquareLens &&
           (Math.abs(lensMouse.x - plx) + Math.abs(lensMouse.y - ply) > 1e-5 ||
             Math.abs(lensMouse.radius - plr) > 1e-4));
-      if (!visible || document.hidden || !moving || now < due - display / 2) return;
 
-      draw();
-      dirty = false;
+      if (moving && now >= due - display / 2) {
+        draw();
+        dirty = false;
 
-      const interval = 1000 / DEFAULTS.fps;
-      due = due < now - interval ? now + interval : due + interval;
-      const gap = drawn === null ? 0 : now - drawn;
-      drawn = now;
-      if (gap > 0 && gap <= 1000) {
-        slow = gap > Math.max(interval, display) * 1.6 ? slow + 1 : Math.max(0, slow - 1);
-        if (slow >= 45 && !paused && quality > 0.5) {
-          slow = 0;
-          quality = Math.max(0.5, Math.round((quality - 0.1) * 100) / 100);
-          resize();
+        const interval = 1000 / DEFAULTS.fps;
+        due = due < now - interval ? now + interval : due + interval;
+        const gap = drawn === null ? 0 : now - drawn;
+        drawn = now;
+        if (gap > 0 && gap <= 1000) {
+          slow = gap > Math.max(interval, display) * 1.6 ? slow + 1 : Math.max(0, slow - 1);
+          if (slow >= 45 && !paused && quality > 0.5) {
+            slow = 0;
+            quality = Math.max(0.5, Math.round((quality - 0.1) * 100) / 100);
+            resize();
+          }
         }
+      }
+
+      if (moving || !paused) {
+        rafId = requestAnimationFrame(frame);
       }
     };
 
-    rafId = requestAnimationFrame(frame);
+    scheduleFrame();
 
     return () => {
-      cancelAnimationFrame(rafId);
+      if (rafId !== null) cancelAnimationFrame(rafId);
       io.disconnect();
       ro.disconnect();
       window.removeEventListener("pointermove", onPointerMove);
+      document.removeEventListener("visibilitychange", onVisibilityChange);
       if (allowSpacePause) window.removeEventListener("keydown", onKeyDown);
       canvas.removeEventListener("webglcontextlost", onContextLost);
       canvas.removeEventListener("webglcontextrestored", onContextRestored);

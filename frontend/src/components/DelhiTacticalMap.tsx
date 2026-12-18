@@ -140,6 +140,8 @@ export default function DelhiTacticalMap({
   const containerRef = useRef<HTMLDivElement | null>(null);
   const mapRef = useRef<maplibregl.Map | null>(null);
   const markersRef = useRef<maplibregl.Marker[]>([]);
+  const hoverCardRef = useRef<HTMLDivElement | null>(null);
+  const hoverPosRef = useRef<{ x: number; y: number }>({ x: 0, y: 0 });
   const baseGeoRef = useRef<{
     zones: GeoFeatureCollection;
     subZones: GeoFeatureCollection;
@@ -150,6 +152,7 @@ export default function DelhiTacticalMap({
   const [hoverTip, setHoverTip] = useState<HoverTip | null>(null);
 
   const detailTier = zoomLevel >= 13.0 ? 3 : zoomLevel >= 11.4 ? 2 : 1;
+  const showMemberPins = zoomLevel >= 11.4;
 
   // Blueprint Blue Style: Deep navy base + ice-white/blue highways + dense blue street mesh & buildings
   const applyBlueprintBlueStyle = (map: maplibregl.Map, tier: number) => {
@@ -281,6 +284,7 @@ export default function DelhiTacticalMap({
       maxZoom: 17.5,
       pitch: 0,
       bearing: 0,
+      pixelRatio: Math.min(2, window.devicePixelRatio || 1),
       dragRotate: false,
       pitchWithRotate: false,
       touchPitch: false,
@@ -296,7 +300,14 @@ export default function DelhiTacticalMap({
     }
 
     map.on("zoomend", () => {
-      setZoomLevel(Number(map.getZoom().toFixed(2)));
+      const z = Number(map.getZoom().toFixed(2));
+      setZoomLevel((prev) => {
+        const prevTier = prev >= 13.0 ? 3 : prev >= 11.4 ? 2 : 1;
+        const nextTier = z >= 13.0 ? 3 : z >= 11.4 ? 2 : 1;
+        const prevPins = prev >= 11.4;
+        const nextPins = z >= 11.4;
+        return prevTier === nextTier && prevPins === nextPins ? prev : z;
+      });
     });
 
     map.on("load", async () => {
@@ -452,12 +463,30 @@ export default function DelhiTacticalMap({
     });
   }, [focusCoords]);
 
+  // Lightweight label opacity adjustment only when crossing detailTier thresholds
+  useEffect(() => {
+    const map = mapRef.current;
+    if (!map || !mapReady) return;
+    const style = map.getStyle();
+    if (!style?.layers) return;
+    const targetOpacity = detailTier >= 3 ? 0.72 : 0.48;
+    for (const layer of style.layers) {
+      if (layer.id.startsWith("fp-") || layer.type !== "symbol") continue;
+      if ((layer.layout as Record<string, unknown> | undefined)?.["text-field"]) {
+        try {
+          map.setPaintProperty(layer.id, "text-opacity", targetOpacity);
+        } catch {
+          // Ignore unsupported symbol layers
+        }
+      }
+    }
+  }, [mapReady, detailTier]);
+
+  // Thermal grid + ward boundary GeoJSON (only runs on weather/jurisdiction/heatmap/tier changes)
   useEffect(() => {
     const map = mapRef.current;
     const baseGeo = baseGeoRef.current;
     if (!map || !mapReady || !baseGeo) return;
-
-    applyBlueprintBlueStyle(map, detailTier);
 
     const zoneMap = new Map(zones.map((z) => [z.zoneId, z]));
 
@@ -547,6 +576,15 @@ export default function DelhiTacticalMap({
       }),
     };
 
+    (map.getSource("fp-zones") as maplibregl.GeoJSONSource)?.setData(enrichedZones as never);
+    (map.getSource("fp-subzones") as maplibregl.GeoJSONSource)?.setData(enrichedSubZones as never);
+  }, [adminUser, zones, weatherGrid, shelters, mapReady, detailTier, showHeatmap]);
+
+  // Active dispatch route lines (lightweight, decoupled from 290-subzone IDW math)
+  useEffect(() => {
+    const map = mapRef.current;
+    if (!map || !mapReady) return;
+
     const routeFeatures: GeoFeatureCollection = {
       type: "FeatureCollection",
       features: incidents
@@ -582,9 +620,13 @@ export default function DelhiTacticalMap({
         }),
     };
 
-    (map.getSource("fp-zones") as maplibregl.GeoJSONSource)?.setData(enrichedZones as never);
-    (map.getSource("fp-subzones") as maplibregl.GeoJSONSource)?.setData(enrichedSubZones as never);
     (map.getSource("fp-routes") as maplibregl.GeoJSONSource)?.setData(routeFeatures as never);
+  }, [adminUser, incidents, volunteers, shelters, selectedIncidentId, mapReady]);
+
+  // Tactical DOM markers (rebuilt only on entity/selection/threshold changes, never every smooth zoom step)
+  useEffect(() => {
+    const map = mapRef.current;
+    if (!map || !mapReady) return;
 
     markersRef.current.forEach((m) => m.remove());
     markersRef.current = [];
@@ -592,6 +634,11 @@ export default function DelhiTacticalMap({
     const addMarker = (lon: number, lat: number, el: HTMLElement) => {
       const m = new maplibregl.Marker({ element: el, anchor: "center" }).setLngLat([lon, lat]).addTo(map);
       markersRef.current.push(m);
+    };
+
+    const showHover = (ev: MouseEvent, tip: Omit<HoverTip, "x" | "y">) => {
+      hoverPosRef.current = { x: ev.clientX, y: ev.clientY };
+      setHoverTip({ ...tip, x: ev.clientX, y: ev.clientY });
     };
 
     // Shelters & Clinics
@@ -603,7 +650,7 @@ export default function DelhiTacticalMap({
       el.style.opacity = inScope ? "1" : "0.14";
       el.onmouseenter = (ev) =>
         inScope &&
-        setHoverTip({
+        showHover(ev, {
           tag: isClinic ? "24×7 Clinic" : "Night Shelter",
           title: s.name,
           meta: `${s.bedsOpen}/${s.bedsTotal} beds · ${s.blanketsOpen} blankets`,
@@ -613,8 +660,6 @@ export default function DelhiTacticalMap({
           glowShadow: isClinic
             ? "0 10px 26px rgba(248, 250, 252, 0.22)"
             : "0 10px 26px rgba(16, 185, 129, 0.28)",
-          x: ev.clientX,
-          y: ev.clientY,
         });
       el.onmouseleave = () => setHoverTip(null);
       el.innerHTML = isClinic ? lowPolyClinicSvg(inScope) : lowPolyShelterSvg(inScope);
@@ -622,7 +667,7 @@ export default function DelhiTacticalMap({
     }
 
     // Citizens / Seniors (at zoom >= 11.4)
-    if (zoomLevel >= 11.4) {
+    if (showMemberPins) {
       for (const m of members) {
         const inScope = isInJurisdiction({ zoneId: m.zoneId }, adminUser);
         const el = document.createElement("div");
@@ -630,14 +675,12 @@ export default function DelhiTacticalMap({
         el.style.opacity = inScope ? "0.75" : "0.08";
         el.onmouseenter = (ev) =>
           inScope &&
-          setHoverTip({
+          showHover(ev, {
             tag: "Resident",
             title: `${m.name} (${m.age}y)`,
             meta: m.riskTag,
             bgGradient: "linear-gradient(135deg, rgba(30, 41, 59, 0.84), rgba(10, 16, 28, 0.90))",
             glowShadow: "0 10px 26px rgba(2, 8, 18, 0.55)",
-            x: ev.clientX,
-            y: ev.clientY,
           });
         el.onmouseleave = () => setHoverTip(null);
         el.innerHTML = `<div class="h-1.5 w-1.5 rounded-full ${inScope ? "bg-sky-300" : "bg-slate-800"}"></div>`;
@@ -659,7 +702,7 @@ export default function DelhiTacticalMap({
       el.style.opacity = inScope ? "1" : "0.14";
       el.onmouseenter = (ev) =>
         inScope &&
-        setHoverTip({
+        showHover(ev, {
           tag: isDriver ? "Relief Driver" : "Volunteer",
           title: v.name,
           meta: `${statusLabel}${v.vehicle ? ` · ${v.vehicle}` : ""}`,
@@ -669,8 +712,6 @@ export default function DelhiTacticalMap({
           glowShadow: isDriver
             ? "0 10px 26px rgba(249, 115, 22, 0.28)"
             : "0 10px 26px rgba(217, 70, 239, 0.28)",
-          x: ev.clientX,
-          y: ev.clientY,
         });
       el.onmouseleave = () => setHoverTip(null);
 
@@ -699,7 +740,7 @@ export default function DelhiTacticalMap({
       };
       el.onmouseenter = (ev) =>
         inScope &&
-        setHoverTip({
+        showHover(ev, {
           tag: isUnhoused ? "Outreach Notice" : inc.type,
           title: `${inc.reporterName} · ${inc.zoneName}`,
           meta: isUnhoused
@@ -711,8 +752,6 @@ export default function DelhiTacticalMap({
           glowShadow: isUnhoused
             ? "0 10px 26px rgba(234, 179, 8, 0.28)"
             : "0 10px 26px rgba(239, 68, 68, 0.30)",
-          x: ev.clientX,
-          y: ev.clientY,
         });
       el.onmouseleave = () => setHoverTip(null);
 
@@ -737,17 +776,13 @@ export default function DelhiTacticalMap({
     }
   }, [
     adminUser,
-    zones,
-    weatherGrid,
     shelters,
     volunteers,
     members,
     incidents,
     selectedIncidentId,
     mapReady,
-    detailTier,
-    zoomLevel,
-    showHeatmap,
+    showMemberPins,
     onSelectIncident,
   ]);
 
@@ -755,29 +790,29 @@ export default function DelhiTacticalMap({
     <div
       className="relative h-full w-full overflow-hidden bg-[#08182d]"
       onMouseMove={(ev) => {
-        if (hoverTip) {
-          setHoverTip((prev) => (prev ? { ...prev, x: ev.clientX, y: ev.clientY } : null));
-        }
+        if (!hoverTip || !hoverCardRef.current) return;
+        hoverPosRef.current = { x: ev.clientX, y: ev.clientY };
+        const left = ev.clientX > window.innerWidth - 220 ? ev.clientX - 205 : ev.clientX + 14;
+        const top = ev.clientY > window.innerHeight - 75 ? ev.clientY - 56 : ev.clientY + 12;
+        hoverCardRef.current.style.transform = `translate3d(${left}px, ${top}px, 0)`;
       }}
     >
       <div ref={containerRef} className="h-full w-full" />
 
-      {/* Slim gradient-morphism cursor-anchored hover card (matches Live Emergency aesthetic) */}
+      {/* Slim gradient-morphism cursor-anchored hover card updated via GPU transform (0 React renders per move) */}
       {hoverTip && typeof window !== "undefined" && (
         <div
+          ref={hoverCardRef}
           style={{
-            left:
-              hoverTip.x > window.innerWidth - 220
-                ? hoverTip.x - 205
-                : hoverTip.x + 14,
-            top:
-              hoverTip.y > window.innerHeight - 75
-                ? hoverTip.y - 56
-                : hoverTip.y + 12,
+            transform: `translate3d(${
+              hoverTip.x > window.innerWidth - 220 ? hoverTip.x - 205 : hoverTip.x + 14
+            }px, ${
+              hoverTip.y > window.innerHeight - 75 ? hoverTip.y - 56 : hoverTip.y + 12
+            }px, 0)`,
             background: hoverTip.bgGradient,
             boxShadow: hoverTip.glowShadow,
           }}
-          className="pointer-events-none fixed z-40 max-w-[196px] rounded-xl px-2.5 py-1.5 backdrop-blur-md"
+          className="pointer-events-none fixed top-0 left-0 z-40 max-w-[196px] rounded-xl px-2.5 py-1.5 backdrop-blur-md will-change-transform"
         >
           <div className="flex items-center justify-between gap-2 text-[9.5px] font-medium text-white/70">
             <span className="truncate uppercase tracking-wider">{hoverTip.tag}</span>

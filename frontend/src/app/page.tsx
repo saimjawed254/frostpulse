@@ -4,6 +4,7 @@ import { useEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import gsap from "gsap";
 import { ScrollTrigger } from "gsap/ScrollTrigger";
+import Lenis from "lenis";
 import { api, ApiError, DEMO_AUTH, LIVE_ENDPOINTS } from "@/lib/apiClient";
 import { HomeHero } from "@/components/home/HomeHero";
 import { HomeBlindSpotSection } from "@/components/home/HomeBlindSpotSection";
@@ -32,15 +33,51 @@ export default function HomePage() {
   const progressBarRef = useRef<HTMLDivElement | null>(null);
 
   useEffect(() => {
-    const onScroll = () => {
+    gsap.registerPlugin(ScrollTrigger);
+    const reduced = window.matchMedia?.("(prefers-reduced-motion: reduce)").matches ?? false;
+
+    const updateProgress = (ratio: number) => {
       if (!progressBarRef.current) return;
-      const max = document.documentElement.scrollHeight - window.innerHeight;
-      const ratio = max > 0 ? Math.min(1, Math.max(0, window.scrollY / max)) : 0;
-      progressBarRef.current.style.transform = `scaleX(${ratio.toFixed(4)})`;
+      progressBarRef.current.style.transform = `scaleX(${Math.min(1, Math.max(0, ratio)).toFixed(4)})`;
     };
-    onScroll();
-    window.addEventListener("scroll", onScroll, { passive: true });
-    return () => window.removeEventListener("scroll", onScroll);
+
+    if (reduced) {
+      const onScroll = () => {
+        const max = document.documentElement.scrollHeight - window.innerHeight;
+        updateProgress(max > 0 ? window.scrollY / max : 0);
+      };
+      onScroll();
+      window.addEventListener("scroll", onScroll, { passive: true });
+      return () => window.removeEventListener("scroll", onScroll);
+    }
+
+    // Elastic smooth scroll synced 1:1 with GSAP ticker & ScrollTrigger
+    const lenis = new Lenis({
+      lerp: 0.068,
+      smoothWheel: true,
+      wheelMultiplier: 0.92,
+      touchMultiplier: 1.5,
+      anchors: true,
+      autoRaf: false,
+    });
+
+    const onLenisScroll = (e: { progress: number }) => {
+      ScrollTrigger.update();
+      updateProgress(e.progress);
+    };
+    lenis.on("scroll", onLenisScroll);
+
+    const onTick = (time: number) => {
+      lenis.raf(time * 1000);
+    };
+    gsap.ticker.add(onTick);
+    gsap.ticker.lagSmoothing(0);
+
+    return () => {
+      gsap.ticker.remove(onTick);
+      lenis.off("scroll", onLenisScroll);
+      lenis.destroy();
+    };
   }, []);
 
   // Connected GSAP ScrollTrigger choreography: rules draw across viewport, rows glide, cards ease in

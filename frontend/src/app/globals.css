@@ -1,5 +1,6 @@
 @import "tailwindcss";
 @import "maplibre-gl/dist/maplibre-gl.css";
+@import "lenis/dist/lenis.css";
 
 :root {
   color-scheme: dark;
@@ -187,10 +188,6 @@ body {
   transform-box: fill-box;
   transform-origin: center;
   animation: fpSnowFloat 3.6s ease-in-out infinite;
-}
-
-html {
-  scroll-behavior: smooth;
 }
 
 .font-display {

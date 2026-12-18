@@ -115,8 +115,16 @@ export function GlobalPageLensCursor() {
     let lastClientX = -9999;
     let lastClientY = -9999;
     let opacity = 0;
+    let lastQuantOpacity = -1;
     let hoverInteractive = false;
+    let lastTarget: EventTarget | null = null;
     let rafId: number | null = null;
+
+    const wakeLoop = () => {
+      if (rafId === null) {
+        rafId = requestAnimationFrame(tick);
+      }
+    };
 
     const onPointerMove = (e: PointerEvent) => {
       const movedDist = Math.hypot(e.clientX - lastClientX, e.clientY - lastClientY);
@@ -134,17 +142,23 @@ export function GlobalPageLensCursor() {
       // Only wake lens on real pointer coordinate movement (ignore zero-delta browser synthetic moves)
       if (movedDist >= 0.75) {
         lastMoveTime = performance.now();
+        wakeLoop();
       }
-      const el = e.target as HTMLElement | null;
-      hoverInteractive = Boolean(el?.closest("a, button, input, select, textarea, [role='button']"));
+      if (e.target !== lastTarget) {
+        lastTarget = e.target;
+        const el = e.target as HTMLElement | null;
+        hoverInteractive = Boolean(el?.closest("a, button, input, select, textarea, [role='button']"));
+      }
     };
 
     const onPointerLeave = () => {
       insideWindow = false;
       lastMoveTime = 0;
+      lastTarget = null;
     };
 
     const tick = () => {
+      rafId = null;
       const now = performance.now();
       const prevX = curr.x;
       const prevY = curr.y;
@@ -183,14 +197,18 @@ export function GlobalPageLensCursor() {
       const sy = (1 / Math.sqrt(curr.stretch)) * curr.scale;
       const half = BASE_SIZE * 0.5;
 
-      // Dynamically attenuate SVG filter displacement + alpha mask so Chromium cannot ghost at rest
-      rDispRef.current?.setAttribute("scale", (38 * opacity).toFixed(2));
-      gDispRef.current?.setAttribute("scale", (18 * opacity).toFixed(2));
-      bDispRef.current?.setAttribute("scale", (-2 * opacity).toFixed(2));
-      softMaskRef.current?.setAttribute(
-        "values",
-        `0 0 0 0 1  0 0 0 0 1  0 0 0 0 1  0 0 ${opacity.toFixed(3)} 0 0`
-      );
+      // Only mutate SVG filter attributes when quantized opacity changes (avoids Chromium filter reparses at rest)
+      const quantOpacity = Math.round(opacity * 50);
+      if (quantOpacity !== lastQuantOpacity) {
+        lastQuantOpacity = quantOpacity;
+        rDispRef.current?.setAttribute("scale", (38 * opacity).toFixed(2));
+        gDispRef.current?.setAttribute("scale", (18 * opacity).toFixed(2));
+        bDispRef.current?.setAttribute("scale", (-2 * opacity).toFixed(2));
+        softMaskRef.current?.setAttribute(
+          "values",
+          `0 0 0 0 1  0 0 0 0 1  0 0 0 0 1  0 0 ${opacity.toFixed(3)} 0 0`
+        );
+      }
 
       if (opacity > 0.015) {
         lens.style.visibility = "visible";
@@ -198,17 +216,16 @@ export function GlobalPageLensCursor() {
         lens.style.transform = `translate3d(${(curr.x - half).toFixed(1)}px, ${(curr.y - half).toFixed(
           1
         )}px, 0) rotate(${curr.angle.toFixed(4)}rad) scale(${sx.toFixed(3)}, ${sy.toFixed(3)})`;
+        rafId = requestAnimationFrame(tick);
       } else {
         lens.style.opacity = "0";
         lens.style.visibility = "hidden";
+        // Pause loop cleanly at rest until next pointer movement
       }
-
-      rafId = requestAnimationFrame(tick);
     };
 
     window.addEventListener("pointermove", onPointerMove, { passive: true });
     document.documentElement.addEventListener("mouseleave", onPointerLeave);
-    rafId = requestAnimationFrame(tick);
 
     return () => {
       if (rafId !== null) cancelAnimationFrame(rafId);

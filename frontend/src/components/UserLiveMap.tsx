@@ -75,6 +75,7 @@ export default function UserLiveMap({
       zoom: 13.8,
       pitch: 24,
       bearing: 0,
+      pixelRatio: Math.min(2, window.devicePixelRatio || 1),
       dragPan: true,
       dragRotate: false,
       pitchWithRotate: false,
