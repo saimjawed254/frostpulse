@@ -14,7 +14,6 @@ const SECTION_LINKS = [
 const PLATFORM_LINKS = [
   { label: "Member PWA", href: "/app" },
   { label: "Command Map", href: "/admin" },
-  { label: "Shader Study", href: "/threads" },
   { label: "Live Overview", href: "/" },
 ];
 
@@ -114,17 +113,6 @@ export function HomeFooter() {
                 <svg className="h-3.5 w-3.5 fill-none stroke-current stroke-[2]" viewBox="0 0 24 24">
                   <rect x="6" y="2" width="12" height="20" rx="2" />
                   <path d="M12 18h.01" />
-                </svg>
-              </Link>
-              <Link
-                href="/threads"
-                title="Shader Study"
-                aria-label="Open Shader Study"
-                className="flex h-7 w-7 items-center justify-center rounded bg-white/90 text-[#030812] transition hover:bg-white"
-              >
-                <svg className="h-3.5 w-3.5 fill-none stroke-current stroke-[2]" viewBox="0 0 24 24">
-                  <path d="M4 17c4-8 12-8 16 0" />
-                  <path d="M4 11c4-6 12-6 16 0" />
                 </svg>
               </Link>
               <a
