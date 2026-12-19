@@ -9,16 +9,16 @@ export interface WeatherGridPoint {
   visibilityM: number;
 }
 
-const CACHE_KEY = "frostpulse_openmeteo_grid_v1";
+const CACHE_KEY = "frostpulse_openmeteo_patna_v1";
 const CACHE_TTL_MS = 5 * 60 * 1000;
 
-// 5x5 dense spatial grid spanning NCT Delhi (~4.5km spacing) + 10 Zone anchors = 35 real Open-Meteo points
-const DELHI_GRID_COORDS: [number, number][] = [];
+// 5x5 dense spatial grid spanning Patna + 10 Zone anchors = 35 real Open-Meteo points
+const PATNA_GRID_COORDS: [number, number][] = [];
 for (let r = 0; r < 5; r++) {
   for (let c = 0; c < 5; c++) {
-    DELHI_GRID_COORDS.push([
-      Number((28.48 + r * 0.085).toFixed(4)),
-      Number((76.94 + c * 0.095).toFixed(4)),
+    PATNA_GRID_COORDS.push([
+      Number((25.570 + r * 0.019).toFixed(4)),
+      Number((85.075 + c * 0.041).toFixed(4)),
     ]);
   }
 }
@@ -42,7 +42,7 @@ function computeRisk(tempC: number, deltaT6h: number, visibilityM: number): Zone
   return "NORMAL";
 }
 
-export async function fetchLiveDelhiWeather(zones: Zone[]): Promise<{
+export async function fetchPatnaWeather(zones: Zone[]): Promise<{
   zones: Zone[];
   gridPoints: WeatherGridPoint[];
   source: "OPEN_METEO_LIVE" | "MOCK_FALLBACK";
@@ -80,7 +80,7 @@ export async function fetchLiveDelhiWeather(zones: Zone[]): Promise<{
     try {
       const allCoords: [number, number][] = [
         ...zones.map((z) => [z.lat, z.lon] as [number, number]),
-        ...DELHI_GRID_COORDS,
+        ...PATNA_GRID_COORDS,
       ];
       const lats = allCoords.map(([la]) => la).join(",");
       const lons = allCoords.map(([, lo]) => lo).join(",");
@@ -142,7 +142,7 @@ export async function fetchLiveDelhiWeather(zones: Zone[]): Promise<{
     const coord =
       idx < updatedZones.length
         ? ([updatedZones[idx].lat, updatedZones[idx].lon] as [number, number])
-        : DELHI_GRID_COORDS[idx - updatedZones.length] || [entry.latitude, entry.longitude];
+        : PATNA_GRID_COORDS[idx - updatedZones.length] || [entry.latitude, entry.longitude];
 
     // If a Zone is actively simulated (Cold-Snap Demo), inject that override into its anchor point
     if (idx < updatedZones.length && updatedZones[idx].isSimulated) {

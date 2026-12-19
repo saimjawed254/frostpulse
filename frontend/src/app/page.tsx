@@ -15,7 +15,6 @@ import { HomeFooter } from "@/components/home/HomeFooter";
 import { HomeNavbar } from "@/components/home/HomeNavbar";
 import { InkSeamBridge } from "@/components/home/InkSeamBridge";
 import { GlobalPageLensCursor } from "@/components/home/GlobalPageLensCursor";
-import type { AdminTier } from "@/types/frostpulse";
 
 export default function HomePage() {
   const router = useRouter();
@@ -185,20 +184,6 @@ export default function HomePage() {
     }
   }
 
-  async function enterPreviewRole(
-    persona: "admin" | "citizen" | "volunteer",
-    adminTier: AdminTier = "HQ",
-    scopeId: string | null = null
-  ) {
-    setLoading(true);
-    try {
-      const res = await api.auth.judgeLogin(persona, adminTier, scopeId);
-      router.push(res.nextRoute);
-    } finally {
-      setLoading(false);
-    }
-  }
-
   return (
     <div className="fp-home-uniform relative min-h-screen bg-white text-[#061224] selection:bg-sky-400/30">
       {/* Hairline Scroll Progress Bar */}
@@ -289,7 +274,6 @@ export default function HomePage() {
           setError={setError}
           handleSubmit={handleSubmit}
           resendCode={resendCode}
-          enterPreviewRole={enterPreviewRole}
         />
       </main>
 

@@ -66,7 +66,7 @@ export function HomeFooter() {
             </div>
 
             <p className="max-w-[30ch] text-[14px] leading-[1.65] font-normal text-[#c8daf0]/90">
-              Building hyperlocal winter resilience that detects cold plunges early, mobilizes nearby neighbors, and routes shelters live.
+              Cold-wave alerts, senior check-ins, and community emergency response for Patna.
             </p>
 
             <ul className="space-y-2.5 text-[13px] text-[#dceafa]/90">
@@ -88,7 +88,7 @@ export function HomeFooter() {
                   <path d="M12 21s-6-5.33-6-10a6 6 0 1 1 12 0c0 4.67-6 10-6 10z" />
                   <circle cx="12" cy="11" r="2" />
                 </svg>
-                <span>Multi-City Architecture · NCT Delhi Demo</span>
+                <span>Multi-City Architecture · Patna Demo</span>
               </li>
             </ul>
 

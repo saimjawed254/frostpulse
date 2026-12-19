@@ -717,6 +717,13 @@ Resources:
             Method: PATCH
             Auth:
               Authorizer: CognitoJwt
+        UpdateIncidentDetails:
+          Type: HttpApi
+          Properties:
+            Path: /incidents/{id}/details
+            Method: PATCH
+            Auth:
+              Authorizer: CognitoJwt
         UpdateIncidentStatus:
           Type: HttpApi
           Properties:

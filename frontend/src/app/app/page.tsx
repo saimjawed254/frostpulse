@@ -21,16 +21,18 @@ import {
   Shield,
   UserRound,
 } from "lucide-react";
-import { api, LIVE_ENDPOINTS, loadStoredUser } from "@/lib/apiClient";
+import { api, DEMO_AUTH, LIVE_ENDPOINTS, loadStoredUser } from "@/lib/apiClient";
 import { MemberSettingsModal } from "@/components/app/MemberSettingsModal";
 import { SlideToSos } from "@/components/app/SlideToSos";
 import { UnhousedReportModal } from "@/components/app/UnhousedReportModal";
+import { haversineM, mockEscalateIncident, readDb } from "@/lib/mockStore";
+import { routeProgressLabel, type ActiveRouteTrack } from "@/lib/simRoutes";
 import { makeMockJudgeUser } from "@/lib/mockData";
 import { speakBrief, speakRemoteBrief, startRingtone, stopSpeech } from "@/lib/voicePlayer";
 import { connectRealtime } from "@/lib/wsClient";
 import type {
-  BroadcastAlert,
   CheckIn,
+  BroadcastAlert,
   HealthCondition,
   Incident,
   Shelter,
@@ -58,23 +60,23 @@ interface NotificationEntry {
   tone: "info" | "warn" | "urgent";
 }
 
-const RAMESH_DELHI_LAT = 28.7295;
-const RAMESH_DELHI_LON = 77.1642;
+const RAMESH_PATNA_LAT = 25.59293;
+const RAMESH_PATNA_LON = 85.16727;
 
-function isInsideDelhiNcr(lat: number, lon: number) {
-  return lat > 28.35 && lat < 28.95 && lon > 76.75 && lon < 77.55;
+function isInsidePatna(lat: number, lon: number) {
+  return lat >= 25.55 && lat <= 25.665 && lon >= 85.06 && lon <= 85.25;
 }
 
 export default function UnifiedMemberAppPage() {
   const [user, setUser] = useState<UserProfile>(() => {
     const stored = loadStoredUser();
     const base = stored && stored.role === "member" ? stored : makeMockJudgeUser("citizen");
-    if (!isInsideDelhiNcr(base.lat, base.lon)) {
-      return { ...base, zoneId: "zone_jahangirpuri", lat: RAMESH_DELHI_LAT, lon: RAMESH_DELHI_LON };
-    }
     return base;
   });
 
+  const [routes, setRoutes] = useState<ActiveRouteTrack[]>([]);
+  const [checkin, setCheckin] = useState<CheckIn | null>(null);
+  const [checkinBusy, setCheckinBusy] = useState(false);
   const [zones, setZones] = useState<Zone[]>([]);
   const [shelters, setShelters] = useState<Shelter[]>([]);
   const [incidents, setIncidents] = useState<Incident[]>([]);
@@ -154,14 +156,25 @@ export default function UnifiedMemberAppPage() {
   }, []);
 
   const refreshData = useCallback(async () => {
-    const [z, s, activeInc, allInc, advisories] = await Promise.all([
+    const [z, s, activeInc, allInc, advisories, pendingCheckins] = await Promise.all([
       api.zones.list(),
       api.shelters.list(user.lat, user.lon),
       api.incidents.list("ACTIVE"),
       api.incidents.list("ALL"),
-      LIVE_ENDPOINTS.zones ? api.broadcasts.list() : Promise.resolve([]),
+      LIVE_ENDPOINTS.zones || DEMO_AUTH ? api.broadcasts.list() : Promise.resolve([]),
+      LIVE_ENDPOINTS.checkins || DEMO_AUTH ? api.checkins.list() : Promise.resolve([]),
     ]);
     setZones(z);
+    setCheckin(pendingCheckins.find((item) => item.userId === user.userId && item.status === "PENDING") ?? null);
+    if (DEMO_AUTH) {
+      const personalIds = new Set(activeInc.filter((item) => item.reporterId === user.userId ||
+        item.assignedVolunteer?.userId === user.userId).map((item) => item.incidentId));
+      const world = readDb();
+      setRoutes(world.activeRoutes.filter((route) => personalIds.has(route.incidentId)));
+      const ownSos = activeInc.find((item) => item.type === "SOS" && item.reporterId === user.userId &&
+        Date.parse(item.createdAt) >= world.simState.startedAt);
+      setActiveSosId(ownSos?.incidentId ?? null);
+    }
     setShelters(s);
     setIncidents(activeInc);
     setAllIncidents(allInc);
@@ -173,7 +186,7 @@ export default function UnifiedMemberAppPage() {
         return latest && !latest.assignedVolunteer && latest.status !== "RESOLVED" && latest.status !== "DECLINED";
       })
     );
-  }, [user.lat, user.lon]);
+  }, [user.lat, user.lon, user.userId]);
 
   useEffect(() => {
     refreshData();
@@ -193,6 +206,8 @@ export default function UnifiedMemberAppPage() {
             inc?.incidentId &&
             inc.type !== "UNHOUSED" &&
             !sameIdentity &&
+            (!DEMO_AUTH || haversineM(user.lat, user.lon, inc.lat, inc.lon) <=
+              (msg.event === "VOICE_CALL_INCOMING" ? 500 : 2000)) &&
             !inc.assignedVolunteer &&
             !dismissedIncidentIdsRef.current.has(inc.incidentId) &&
             !seenCallIdsRef.current.has(`${inc.incidentId}_${msg.event}`)
@@ -208,6 +223,16 @@ export default function UnifiedMemberAppPage() {
             );
           }
         }
+        if (DEMO_AUTH && msg.event === "TRUSTED_CONTACT_NOTIFIED") {
+          const item = msg.payload as CheckIn;
+          if (item.userId === user.userId) pushNotification("Check-In", "Demo trusted contact notified.", "warn");
+        }
+        if (DEMO_AUTH && msg.event === "INCIDENT_UPDATED") {
+          const incident = msg.payload as Incident;
+          if (incident.reporterId === user.userId && incident.type === "UNHOUSED" && incident.assignedVolunteer) {
+            pushNotification("Ward Dispatch", `Help is coming · ${incident.assignedVolunteer.name} assigned.`, "info");
+          }
+        }
         if (msg.event === "ZONE_ALERT") {
           const z = msg.payload as Zone;
           if (z?.name) {
@@ -220,7 +245,7 @@ export default function UnifiedMemberAppPage() {
         }
         if (msg.event === "CHECKIN_ALERT") {
           const chk = msg.payload as CheckIn;
-          if (chk?.zoneId === user.zoneId) {
+          if (chk?.userId === user.userId) {
             pushNotification("Check-In", chk.englishScript, "warn");
             speakBrief(chk.englishScript, "en", chk.audioUrl);
           }
@@ -238,7 +263,7 @@ export default function UnifiedMemberAppPage() {
       },
       refreshData
     );
-  }, [user.userId, user.name, user.available, user.zoneId, refreshData, pushNotification, enqueueIncomingCall]);
+  }, [user.userId, user.name, user.available, user.lat, user.lon, user.zoneId, refreshData, pushNotification, enqueueIncomingCall]);
 
   // Ringtone plays if any queued incoming call has not been answered yet
   const hasUnansweredIncoming = incomingCalls.some((c) => !answeredCallIds[c.incidentId]);
@@ -298,17 +323,12 @@ export default function UnifiedMemberAppPage() {
         symptomNotes: summary,
         actorId: user.userId,
       });
-      if (updated) {
-        setIncidents((prev) =>
-          prev.map((i) => (i.incidentId === updated.incidentId ? updated : i))
-        );
-      } else {
-        setIncidents((prev) =>
-          prev.map((i) => (i.incidentId === activeSos.incidentId ? { ...i, notes: summary } : i))
-        );
-      }
+      if (!updated) throw new Error("The incident could not be updated.");
+      setIncidents((previous) => previous.map((item) => item.incidentId === updated.incidentId ? updated : item));
       setPostSosDetailOpen(false);
-      pushNotification("SOS Updated", `Shared details: ${summary}`, "info");
+      pushNotification("SOS Updated", "Your incident details were shared.", "info");
+    } catch {
+      pushNotification("SOS Update", "Could not share the details. Please try again.", "warn");
     } finally {
       setUpdatingDetails(false);
     }
@@ -432,43 +452,50 @@ export default function UnifiedMemberAppPage() {
   }, [notifications, weatherBroadcast, currentZone]);
 
   const latestNotif = notificationHistory[0];
+  const missionRoute = routes.find((route) => route.incidentId === activeMission?.incidentId);
+  const ownRoute = routes.find((route) => route.incidentId === activeSosId) ?? routes.find((route) => route.actorId !== user.userId);
 
-  useEffect(() => {
-    const stored = loadStoredUser();
-    if (stored && stored.role === "member" && !isInsideDelhiNcr(stored.lat, stored.lon)) {
-      void api.auth
-        .toggleDuty({
-          volunteerMode: true,
-          available: stored.available,
-          lat: RAMESH_DELHI_LAT,
-          lon: RAMESH_DELHI_LON,
-        })
-        .then(setUser)
-        .catch(() => {});
+  async function respondToCheckin(response: "OK" | "NEED_RUNNER") {
+    if (!checkin) return;
+    setCheckinBusy(true);
+    try {
+      await api.checkins.respond(checkin.checkinId, { response });
+      pushNotification("Check-In", response === "OK" ? "Safety confirmed." : "Ward runner requested.", "info");
+      await refreshData();
+    } catch {
+      pushNotification("Check-In", "Could not send your response. Try again.", "warn");
+    } finally {
+      setCheckinBusy(false);
     }
-  }, []);
+  }
 
   function syncLocation() {
-    setSyncingGps(true);
     setMapFocus(null);
-    if (typeof navigator === "undefined" || !navigator.geolocation) {
-      void applySyncedCoords(RAMESH_DELHI_LAT, RAMESH_DELHI_LON, "Jahangirpuri ward synced");
+    if (user.isJudgeDemo) {
+      setMapFocus({ lat: user.lat, lon: user.lon });
+      pushNotification("Location", "Patna demo location active", "info");
       return;
     }
+    if (!navigator.geolocation) {
+      pushNotification("Location", "Location is unavailable on this device.", "warn");
+      return;
+    }
+    setSyncingGps(true);
     navigator.geolocation.getCurrentPosition(
-      async (pos) => {
-        const lat = pos.coords.latitude;
-        const lon = pos.coords.longitude;
-        if (isInsideDelhiNcr(lat, lon)) {
-          await applySyncedCoords(lat, lon, "Delhi GPS location synced");
+      (position) => {
+        const { latitude, longitude } = position.coords;
+        if (isInsidePatna(latitude, longitude)) {
+          void applySyncedCoords(latitude, longitude, "Patna GPS location synced");
         } else {
-          await applySyncedCoords(RAMESH_DELHI_LAT, RAMESH_DELHI_LON, "Ramesh Verma · Jahangirpuri active");
+          setSyncingGps(false);
+          pushNotification("Location", "Your device is outside the Patna coverage area.", "warn");
         }
       },
-      async () => {
-        await applySyncedCoords(RAMESH_DELHI_LAT, RAMESH_DELHI_LON, "Ramesh Verma · Jahangirpuri active");
+      () => {
+        setSyncingGps(false);
+        pushNotification("Location", "Could not read your location. Check browser permissions.", "warn");
       },
-      { enableHighAccuracy: true, timeout: 4000 }
+      { enableHighAccuracy: true, timeout: 8000 }
     );
   }
 
@@ -616,6 +643,7 @@ export default function UnifiedMemberAppPage() {
     stopRingRef.current?.();
     setIncomingCalls((prev) => prev.filter((c) => c.incidentId !== inc.incidentId));
     setCallIdx(0);
+    if (DEMO_AUTH) mockEscalateIncident(inc.incidentId, "Responder declined. Searching within 2 km.");
   }
 
   // TEMP_DEV_BYPASS: Trigger incoming neighbor calls (cycling multiple callers to test multi-call carousel)
@@ -640,8 +668,8 @@ export default function UnifiedMemberAppPage() {
     const res = await api.incidents.createSos({
       userId: "usr_savitri",
       reporterName: "Savitri Devi (79)",
-      lat: RAMESH_DELHI_LAT + 0.0017,
-      lon: RAMESH_DELHI_LON + 0.0013,
+      lat: RAMESH_PATNA_LAT + 0.0017,
+      lon: RAMESH_PATNA_LON + 0.0013,
       lang: "en",
       symptomNotes: "Severe Shivering — Ground floor near Metro Gate 2",
       demoFastMode: true,
@@ -679,6 +707,7 @@ export default function UnifiedMemberAppPage() {
             lon={user.lon}
             shelters={shelters}
             incidents={mapIncidents}
+            demoRoutes={routes}
             focusPoint={mapFocus}
             fullBleed
             onSelectIncident={(inc) => {
@@ -688,6 +717,23 @@ export default function UnifiedMemberAppPage() {
           />
         </div>
 
+        {(checkin || ownRoute) && (
+          <aside className="absolute inset-x-3 top-24 z-[45] rounded-xl border border-sky-300/30 bg-slate-950/95 p-3 text-xs shadow-lg">
+            {checkin && <>
+              <p className="font-semibold text-sky-200">Cold-wave check-in</p>
+              <p className="mt-1 text-white/85">{checkin.englishScript}</p>
+              <div className="mt-2 flex flex-wrap gap-2">
+                <button className="rounded bg-sky-800 px-2 py-1" onClick={() => {
+                  if (LIVE_ENDPOINTS.voice) void speakRemoteBrief(() => api.voice.checkin(checkin.checkinId), checkin.englishScript, "en");
+                  else speakBrief(checkin.englishScript, "en", checkin.audioUrl);
+                }}>Listen</button>
+                <button className="rounded bg-emerald-800 px-2 py-1" disabled={checkinBusy} onClick={() => respondToCheckin("OK")}>I&apos;m safe</button>
+                <button className="rounded bg-amber-800 px-2 py-1" disabled={checkinBusy} onClick={() => respondToCheckin("NEED_RUNNER")}>Need meds or blanket</button>
+              </div>
+            </>}
+            {ownRoute && <p className="mt-1 text-sky-200">{routeProgressLabel(ownRoute)}</p>}
+          </aside>
+        )}
         {/* WHISPER-LIGHT MAP VIGNETTE */}
         <div
           aria-hidden="true"
@@ -982,7 +1028,7 @@ export default function UnifiedMemberAppPage() {
                   <div className="flex items-start justify-between gap-3 px-0.5 pt-1 drop-shadow-[0_2px_10px_rgba(2,8,18,0.8)]">
                     <div>
                       <div className="text-[11px] font-light text-white/75">
-                        {currentZone?.name || "Delhi Ward"}
+                        {currentZone?.name || "Patna"}
                       </div>
                       <div className="mt-0.5 flex items-baseline gap-1.5">
                         <span className="font-mono text-[42px] leading-none font-extralight tracking-[-0.04em] text-white tabular-nums">

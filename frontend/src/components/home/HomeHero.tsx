@@ -10,7 +10,7 @@ import { ProThreadsCanvas } from "@/components/ProThreadsCanvas";
  * Full-viewport (100svh) WebGL 2 Perspective + XDR Blue Hero:
  * - Wide edge margins matching /admin
  * - Centered frosted navbar capsule + Enter Platform CTA
- * - Centered architectural hero statement ("Cold drops before notice. Help shouldn't wait.")
+ * - Centered architectural hero statement ("Cold drops alerts. Help shouldn't wait.")
  * - Bottom-left copy & dual CTAs raised to align with the horizontal midline of the 3 bottom-right abstract .fp-glass cards
  */
 export function HomeHero() {
@@ -74,7 +74,7 @@ export function HomeHero() {
         >
           {/* Line 1: Shifted Left */}
           <span className="flex flex-wrap items-center justify-start gap-x-[0.26em] self-start text-left sm:flex-nowrap">
-            <span className="text-[#9ec2e6]/60">Cold drops</span>
+            <span className="text-[#9ec2e6]/60">Cold-wave</span>
             <span className="bg-gradient-to-b from-white via-[#eef6ff] to-[#b9d9f8] bg-clip-text text-transparent">
               before
             </span>
@@ -115,9 +115,8 @@ export function HomeHero() {
           <div className="lg:col-span-4 lg:pb-[64px]">
             <div className="mb-7 border-l border-[#a3b8d1]/25 pl-4 lg:mb-16">
               <p className="max-w-[39ch] text-[14px] leading-[1.65] font-normal tracking-[-0.005em] text-[#c7d7ea]/85 sm:text-[15px]">
-                Hyperlocal weather intelligence that detects sudden neighborhood cold plunges early,
-                alerts nearby neighbors{" "}
-                <span className="text-[#e6ebf2]">within 500m</span>, and dispatches shelters live.
+                FrostPulse monitors cold and fog in Patna, checks in on seniors, and alerts nearby responders{" "}
+                <span className="text-[#e6ebf2]">within 500m</span>, when someone requests help. Ward teams coordinate shelter beds and blankets.
               </p>
             </div>
 
@@ -212,7 +211,7 @@ export function HomeHero() {
                     <circle cx="80" cy="36" r="2" fill="#fbbf24" />
                   </svg>
                   <p className="text-[13px] leading-snug font-normal text-white/95">
-                    Detects −10°C ward plunges before stroke risk peaks
+                    Tracks six-hour temperature drops and fog across Patna.
                   </p>
                 </div>
 
@@ -249,7 +248,7 @@ export function HomeHero() {
                     Spoken Voice SOS
                   </p>
                   <p className="text-[12px] leading-relaxed font-normal text-white/80">
-                    One tap phones nearby neighbors with live spoken triage and exact GPS guidance.
+                    Responders can listen to a spoken brief and see the SOS location in the app.
                   </p>
                 </div>
 
@@ -275,10 +274,10 @@ export function HomeHero() {
 
                 <div className="space-y-2 pt-2">
                   <p className="text-[12px] leading-relaxed font-normal text-white/80">
-                    Hyperlocal voice radius mobilizing verified neighbors before ambulances arrive.
+                    SOS Dispatch starts within 500 m and can expand to 2 km.
                   </p>
                   <div className="fp-subcard flex items-center justify-between rounded-xl px-3 py-1.5 text-[10px] text-white/70">
-                    <span>Sub-minute dispatch</span>
+                    <span>Nearby responders</span>
                     <span className="font-mono text-emerald-300">LIVE</span>
                   </div>
                 </div>

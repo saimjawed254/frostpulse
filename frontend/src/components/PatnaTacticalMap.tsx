@@ -1,5 +1,7 @@
 "use client";
 
+import { MAP_STYLE_URL, useOfflineMapOnStyleError } from "@/lib/mapStyle";
+import { routeFeatures, type ActiveRouteTrack } from "@/lib/simRoutes";
 import { useEffect, useRef, useState, type MutableRefObject } from "react";
 import maplibregl from "maplibre-gl";
 import {
@@ -37,7 +39,7 @@ interface HoverTip {
   y: number;
 }
 
-interface DelhiTacticalMapProps {
+interface PatnaTacticalMapProps {
   adminUser: UserProfile;
   zones: Zone[];
   weatherGrid: WeatherGridPoint[];
@@ -45,6 +47,7 @@ interface DelhiTacticalMapProps {
   volunteers: MapVolunteer[];
   members: MapMemberPin[];
   incidents: Incident[];
+  demoRoutes?: ActiveRouteTrack[];
   selectedIncidentId: string | null;
   focusCoords?: { lat: number; lon: number; zoom: number } | null;
   showHeatmap?: boolean;
@@ -62,7 +65,7 @@ interface GeoFeatureCollection {
   }>;
 }
 
-// Microclimate Yamuna floodplain & open-belt offset + IDW from 35 live Open-Meteo grid points
+// Microclimate Ganga floodplain & open-belt offset + IDW from 35 live Open-Meteo grid points
 function interpolateSubWardThermal(
   lat: number,
   lon: number,
@@ -93,10 +96,10 @@ function interpolateSubWardThermal(
     dSum += w * p.deltaT6h;
   }
 
-  const distYamuna = Math.abs(lon - 77.245);
-  const riverCooling = distYamuna < 0.025 ? -0.45 : 0;
+  const distGanga = Math.abs(lat - 25.625);
+  const riverCooling = distGanga < 0.025 ? -0.45 : 0;
   const urbanCoreWarming =
-    Math.hypot(lat - 28.64, lon - 77.21) < 0.045 ? 0.35 : 0;
+    Math.hypot(lat - 25.610, lon - 85.145) < 0.045 ? 0.35 : 0;
 
   return {
     tempC: Number((tSum / wSum + riverCooling + urbanCoreWarming).toFixed(2)),
@@ -122,7 +125,7 @@ function priorityHeatStyle(
   return { color: "#0f2947", opacity: 0.12 }; // Mildest baseline -> recedes cleanly into Blueprint Navy
 }
 
-export default function DelhiTacticalMap({
+export default function PatnaTacticalMap({
   adminUser,
   zones,
   weatherGrid,
@@ -130,13 +133,14 @@ export default function DelhiTacticalMap({
   volunteers,
   members,
   incidents,
+  demoRoutes,
   selectedIncidentId,
   focusCoords,
   showHeatmap = true,
   mapActionsRef,
   onSelectIncident,
   onSelectZone,
-}: DelhiTacticalMapProps) {
+}: PatnaTacticalMapProps) {
   const containerRef = useRef<HTMLDivElement | null>(null);
   const mapRef = useRef<maplibregl.Map | null>(null);
   const markersRef = useRef<maplibregl.Marker[]>([]);
@@ -277,9 +281,9 @@ export default function DelhiTacticalMap({
 
     const map = new maplibregl.Map({
       container: containerRef.current,
-      style: "https://tiles.openfreemap.org/styles/liberty",
-      center: [77.12, 28.64],
-      zoom: 11.3,
+      style: MAP_STYLE_URL,
+      center: [85.145, 25.61],
+      zoom: 12.1,
       minZoom: 9.8,
       maxZoom: 17.5,
       pitch: 0,
@@ -295,7 +299,7 @@ export default function DelhiTacticalMap({
       mapActionsRef.current = {
         zoomIn: () => map.easeTo({ zoom: Math.min(17.5, map.getZoom() + 0.85), duration: 250 }),
         zoomOut: () => map.easeTo({ zoom: Math.max(9.8, map.getZoom() - 0.85), duration: 250 }),
-        reset: () => map.flyTo({ center: [77.12, 28.64], zoom: 11.3, duration: 600 }),
+        reset: () => map.flyTo({ center: [85.145, 25.61], zoom: 12.1, duration: 600 }),
       };
     }
 
@@ -310,12 +314,13 @@ export default function DelhiTacticalMap({
       });
     });
 
+    useOfflineMapOnStyleError(map);
     map.on("load", async () => {
       const [boundaryRes, maskRes, zonesRes, subZonesRes] = await Promise.all([
-        fetch("/geo/delhi_boundary.geojson"),
-        fetch("/geo/delhi_outside_mask.geojson"),
-        fetch("/geo/delhi_zones.geojson"),
-        fetch("/geo/delhi_subzones.geojson"),
+        fetch("/geo/patna_boundary.geojson"),
+        fetch("/geo/patna_outside_mask.geojson"),
+        fetch("/geo/patna_zones.geojson"),
+        fetch("/geo/patna_subzones.geojson"),
       ]);
       const boundaryGeo = (await boundaryRes.json()) as GeoFeatureCollection;
       const maskGeo = (await maskRes.json()) as GeoFeatureCollection;
@@ -381,7 +386,7 @@ export default function DelhiTacticalMap({
         },
       });
 
-      // Gray out outside NCT Delhi cleanly
+      // Gray out outside Patna cleanly
       map.addLayer({
         id: "fp-outside-fill",
         type: "fill",
@@ -526,11 +531,11 @@ export default function DelhiTacticalMap({
       }),
     };
 
-    // Interpolate all 290 sub-wards first, then rank via Quantile Priority Score (55% steep ΔT6h + 45% chill)
+    // Interpolate all project sectors first, then rank via Quantile Priority Score (55% steep ΔT6h + 45% chill)
     const rawSubZones = baseGeo.subZones.features.map((feat) => {
       const zoneId = String(feat.properties.zoneId);
-      const cLat = Number(feat.properties.centerLat ?? 28.65);
-      const cLon = Number(feat.properties.centerLon ?? 77.2);
+      const cLat = Number(feat.properties.centerLat ?? 25.61);
+      const cLon = Number(feat.properties.centerLon ?? 85.145);
       const inScope =
         adminUser.adminTier === "CAMP"
           ? shelters.some((s) => s.shelterId === adminUser.scopeId && s.zoneId === zoneId)
@@ -580,12 +585,21 @@ export default function DelhiTacticalMap({
     (map.getSource("fp-subzones") as maplibregl.GeoJSONSource)?.setData(enrichedSubZones as never);
   }, [adminUser, zones, weatherGrid, shelters, mapReady, detailTier, showHeatmap]);
 
-  // Active dispatch route lines (lightweight, decoupled from 290-subzone IDW math)
+  // Active dispatch route lines (lightweight, decoupled from weather IDW math)
   useEffect(() => {
     const map = mapRef.current;
     if (!map || !mapReady) return;
 
-    const routeFeatures: GeoFeatureCollection = {
+    if (demoRoutes) {
+      (map.getSource("fp-routes") as maplibregl.GeoJSONSource)?.setData({
+        type: "FeatureCollection",
+        features: routeFeatures(demoRoutes).map((feature) => ({
+          ...feature, properties: { color: feature.properties.covered ? "#93c5fd" : "#4ade80" },
+        })),
+      });
+      return;
+    }
+    const dispatchLines: GeoFeatureCollection = {
       type: "FeatureCollection",
       features: incidents
         .filter((inc) => inc.assignedVolunteer || inc.targetShelterId)
@@ -620,8 +634,8 @@ export default function DelhiTacticalMap({
         }),
     };
 
-    (map.getSource("fp-routes") as maplibregl.GeoJSONSource)?.setData(routeFeatures as never);
-  }, [adminUser, incidents, volunteers, shelters, selectedIncidentId, mapReady]);
+    (map.getSource("fp-routes") as maplibregl.GeoJSONSource)?.setData(dispatchLines as never);
+  }, [adminUser, incidents, volunteers, shelters, selectedIncidentId, mapReady, demoRoutes]);
 
   // Tactical DOM markers (rebuilt only on entity/selection/threshold changes, never every smooth zoom step)
   useEffect(() => {

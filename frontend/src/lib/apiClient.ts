@@ -1,9 +1,10 @@
 import {
-  fetchLiveDelhiWeather,
+  fetchPatnaWeather,
   type WeatherGridPoint,
 } from "@/lib/weatherApi";
 import { makeMockJudgeUser } from "@/lib/mockData";
 import {
+  broadcastMockEvent,
   getNearestForIncident,
   haversineM,
   mockAssignIncident,
@@ -61,6 +62,17 @@ export const LIVE_ENDPOINTS = {
 
 export const DEMO_AUTH = DEFAULT_MOCK && process.env.NEXT_PUBLIC_ENABLE_JUDGE_DEMO !== "false";
 
+// Same-origin sandbox frames share a tab's sessionStorage. Each mock frame has its own key space.
+function frameKey(key: string) {
+  return DEMO_AUTH && window.parent !== window && window.name.startsWith("frostpulse-demo-")
+    ? `${window.name}:${key}` : key;
+}
+const sessionKeyStore = {
+  getItem: (key: string) => sessionStorage.getItem(frameKey(key)),
+  setItem: (key: string, value: string) => sessionStorage.setItem(frameKey(key), value),
+  removeItem: (key: string) => sessionStorage.removeItem(frameKey(key)),
+};
+
 const STORAGE_TOKEN_KEY = "frostpulse_tab_id_token";
 const STORAGE_ACCESS_KEY = "frostpulse_tab_access_token";
 const STORAGE_USER_KEY = "frostpulse_tab_user";
@@ -74,7 +86,7 @@ export class ApiError extends Error {
 }
 
 async function request<T>(path: string, init?: RequestInit, authenticated = !path.startsWith("/auth/")): Promise<T> {
-  const token = authenticated && typeof window !== "undefined" ? sessionStorage.getItem(STORAGE_TOKEN_KEY) : null;
+  const token = authenticated && typeof window !== "undefined" ? sessionKeyStore.getItem(STORAGE_TOKEN_KEY) : null;
   const res = await fetch(`${API_BASE}${path}`, {
     ...init,
     headers: {
@@ -98,51 +110,51 @@ function post<T>(path: string, body: unknown): Promise<T> {
 
 let refreshing: Promise<void> | undefined;
 async function sessionRequest<T>(path: string, init?: RequestInit): Promise<T> {
-  const previous = sessionStorage.getItem(STORAGE_TOKEN_KEY);
-  const refreshToken = sessionStorage.getItem(REFRESH_KEY);
+  const previous = sessionKeyStore.getItem(STORAGE_TOKEN_KEY);
+  const refreshToken = sessionKeyStore.getItem(REFRESH_KEY);
   try {
     return await request<T>(path, init, true);
   } catch (error) {
     const userId = loadStoredUser()?.userId;
     if (!(error instanceof ApiError) || error.status !== 401 || !refreshToken || !userId) throw error;
-    if (sessionStorage.getItem(REFRESH_KEY) !== refreshToken) throw error;
-    if (sessionStorage.getItem(STORAGE_TOKEN_KEY) === previous) {
+    if (sessionKeyStore.getItem(REFRESH_KEY) !== refreshToken) throw error;
+    if (sessionKeyStore.getItem(STORAGE_TOKEN_KEY) === previous) {
       refreshing ??= post<Omit<AuthTokens, "refreshToken">>("/auth/refresh", { refreshToken, userId })
         .then(({ idToken, accessToken }) => {
-          if (sessionStorage.getItem(REFRESH_KEY) === refreshToken) {
-            sessionStorage.setItem(STORAGE_TOKEN_KEY, idToken);
+          if (sessionKeyStore.getItem(REFRESH_KEY) === refreshToken) {
+            sessionKeyStore.setItem(STORAGE_TOKEN_KEY, idToken);
             if (accessToken) {
-              sessionStorage.setItem(STORAGE_ACCESS_KEY, accessToken);
+              sessionKeyStore.setItem(STORAGE_ACCESS_KEY, accessToken);
             }
           }
         })
         .finally(() => { refreshing = undefined; });
       await refreshing;
     }
-    if (sessionStorage.getItem(REFRESH_KEY) !== refreshToken) throw error;
+    if (sessionKeyStore.getItem(REFRESH_KEY) !== refreshToken) throw error;
     return request<T>(path, init, true);
   }
 }
 
 export function saveSession(auth: AuthResponse) {
-  sessionStorage.setItem(STORAGE_TOKEN_KEY, auth.tokens.idToken);
+  sessionKeyStore.setItem(STORAGE_TOKEN_KEY, auth.tokens.idToken);
   if (auth.tokens.accessToken) {
-    sessionStorage.setItem(STORAGE_ACCESS_KEY, auth.tokens.accessToken);
+    sessionKeyStore.setItem(STORAGE_ACCESS_KEY, auth.tokens.accessToken);
   }
-  sessionStorage.setItem(STORAGE_USER_KEY, JSON.stringify(auth.user));
-  if (auth.user.isJudgeDemo) sessionStorage.removeItem(REFRESH_KEY);
-  else sessionStorage.setItem(REFRESH_KEY, auth.tokens.refreshToken);
+  sessionKeyStore.setItem(STORAGE_USER_KEY, JSON.stringify(auth.user));
+  if (auth.user.isJudgeDemo) sessionKeyStore.removeItem(REFRESH_KEY);
+  else sessionKeyStore.setItem(REFRESH_KEY, auth.tokens.refreshToken);
 }
 
 export function loadAccessToken(): string | null {
   if (typeof window === "undefined") return null;
-  return sessionStorage.getItem(STORAGE_ACCESS_KEY);
+  return sessionKeyStore.getItem(STORAGE_ACCESS_KEY);
 }
 
 export function loadStoredUser(): UserProfile | null {
   if (typeof window === "undefined") return null;
   try {
-    const raw = sessionStorage.getItem(STORAGE_USER_KEY);
+    const raw = sessionKeyStore.getItem(STORAGE_USER_KEY);
     return raw ? (JSON.parse(raw) as UserProfile) : null;
   } catch {
     return null;
@@ -151,10 +163,10 @@ export function loadStoredUser(): UserProfile | null {
 
 export function clearSession() {
   if (typeof window === "undefined") return;
-  sessionStorage.removeItem(STORAGE_TOKEN_KEY);
-  sessionStorage.removeItem(STORAGE_ACCESS_KEY);
-  sessionStorage.removeItem(STORAGE_USER_KEY);
-  sessionStorage.removeItem(REFRESH_KEY);
+  sessionKeyStore.removeItem(STORAGE_TOKEN_KEY);
+  sessionKeyStore.removeItem(STORAGE_ACCESS_KEY);
+  sessionKeyStore.removeItem(STORAGE_USER_KEY);
+  sessionKeyStore.removeItem(REFRESH_KEY);
 }
 
 export const api = {
@@ -223,10 +235,10 @@ export const api = {
     },
 
     async me(): Promise<SessionProfile | null> {
-      if (LIVE_ENDPOINTS.auth && sessionStorage.getItem(STORAGE_TOKEN_KEY)) {
+      if (LIVE_ENDPOINTS.auth && sessionKeyStore.getItem(STORAGE_TOKEN_KEY)) {
         try {
           const result = await sessionRequest<SessionProfile>("/users/me");
-          sessionStorage.setItem(STORAGE_USER_KEY, JSON.stringify(result.user));
+          sessionKeyStore.setItem(STORAGE_USER_KEY, JSON.stringify(result.user));
           return result;
         } catch (error) {
           if (!(error instanceof ApiError) || ![401, 403].includes(error.status)) throw error;
@@ -240,7 +252,7 @@ export const api = {
     },
 
     async logout(): Promise<void> {
-      const refreshToken = sessionStorage.getItem(REFRESH_KEY);
+      const refreshToken = sessionKeyStore.getItem(REFRESH_KEY);
       try {
         if (LIVE_ENDPOINTS.auth && refreshToken) await post("/auth/logout", { refreshToken });
       } finally {
@@ -253,7 +265,7 @@ export const api = {
         const result = await sessionRequest<{ user: UserProfile; nextRoute: "/app" }>(
           "/users/me/profile", { method: "PUT", body: JSON.stringify(profile) }
         );
-        sessionStorage.setItem(STORAGE_USER_KEY, JSON.stringify(result.user));
+        sessionKeyStore.setItem(STORAGE_USER_KEY, JSON.stringify(result.user));
         return result;
       }
       const existing = loadStoredUser();
@@ -264,7 +276,7 @@ export const api = {
         onboardingComplete: true,
         updatedAt: new Date().toISOString(),
       };
-      sessionStorage.setItem(STORAGE_USER_KEY, JSON.stringify(updated));
+      sessionKeyStore.setItem(STORAGE_USER_KEY, JSON.stringify(updated));
       const db = readDb();
       db.users[updated.userId] = updated;
       if (updated.volunteerMode) {
@@ -296,7 +308,7 @@ export const api = {
         const updated = await sessionRequest<UserProfile>("/users/me/duty", {
           method: "PATCH", body: JSON.stringify(payload),
         });
-        sessionStorage.setItem(STORAGE_USER_KEY, JSON.stringify(updated));
+        sessionKeyStore.setItem(STORAGE_USER_KEY, JSON.stringify(updated));
         return updated;
       }
       const existing = loadStoredUser();
@@ -306,7 +318,7 @@ export const api = {
         ...payload,
         updatedAt: new Date().toISOString(),
       };
-      sessionStorage.setItem(STORAGE_USER_KEY, JSON.stringify(updated));
+      sessionKeyStore.setItem(STORAGE_USER_KEY, JSON.stringify(updated));
       const db = readDb();
       db.users[updated.userId] = updated;
       const idx = db.volunteers.findIndex((v) => v.userId === updated.userId);
@@ -338,19 +350,15 @@ export const api = {
         return res.zones;
       }
       const db = readDb();
-      const live = await fetchLiveDelhiWeather(db.zones);
-      db.zones = live.zones;
-      writeDb(db);
-      return live.zones;
+      if (DEMO_AUTH) return db.zones;
+      return (await fetchPatnaWeather(db.zones)).zones;
     },
 
     async liveGrid(): Promise<{ zones: Zone[]; gridPoints: WeatherGridPoint[]; source: string }> {
       if (LIVE_ENDPOINTS.zones) return request("/zones", undefined, false);
       const db = readDb();
-      const live = await fetchLiveDelhiWeather(db.zones);
-      db.zones = live.zones;
-      writeDb(db);
-      return live;
+      if (DEMO_AUTH) return { zones: db.zones, gridPoints: db.zones, source: "simulation" };
+      return fetchPatnaWeather(db.zones);
     },
   },
 
@@ -458,10 +466,11 @@ export const api = {
       incidentId: string,
       payload: { symptomNotes: string; actorId: string }
     ): Promise<Incident | null> {
-      if (!LIVE_ENDPOINTS.dispatch) {
-        return mockUpdateIncidentDetails(incidentId, payload);
-      }
-      return null;
+      if (!LIVE_ENDPOINTS.dispatch) return mockUpdateIncidentDetails(incidentId, payload);
+      const response = await sessionRequest<{ incident: Incident }>(`/incidents/${encodeURIComponent(incidentId)}/details`, {
+        method: "PATCH", body: JSON.stringify({ symptomNotes: payload.symptomNotes }),
+      });
+      return response.incident;
     },
 
     async updateCampStatus(
@@ -501,6 +510,7 @@ export const api = {
         return updated;
       });
       writeDb(db);
+      if (updated) broadcastMockEvent("INCIDENT_UPDATED", updated);
       return updated!;
     },
   },

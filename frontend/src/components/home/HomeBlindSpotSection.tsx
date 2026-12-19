@@ -8,21 +8,21 @@ const BLIND_SPOT_BEATS: [BackdropBeat, BackdropBeat, BackdropBeat] = [
     term: "sudden evening cold plunges",
     figure: "−11.4°C",
     label: "Thermal Plunge Signature",
-    caption: "Sharp 6-hour afternoon-to-night drops constrict blood vessels and trigger stroke & BP spikes.",
+    caption: "Weather Shield tracks how quickly temperatures fall over six hours.",
   },
   {
     id: "fog",
     term: "dense sub-200m fog pockets",
     figure: "95m VIS",
     label: "Localized Visibility Risk",
-    caption: "City airports stay clear while riverbank wards lock into dense fog that delays ambulances.",
+    caption: "Street-level fog can reduce visibility even when a citywide forecast looks clear.",
   },
   {
     id: "seniors",
     term: "elderly residents living alone",
-    figure: "290 WARDS",
+    figure: "35 SAMPLES",
     label: "Proactive Family & Ward Shield",
-    caption: "High-risk households and unhoused sleepers get ward-level protection before midnight hits.",
+    caption: "Ward coordinators can check on seniors and prioritize outreach for people sleeping outside.",
   },
 ];
 

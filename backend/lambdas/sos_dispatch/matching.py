@@ -3,7 +3,7 @@ from lambdas.weather_shield.forecast import ANCHORS
 
 
 def nearest_zone(lat: float, lon: float) -> dict:
-    """Return the Delhi anchor zone closest to the given coordinates."""
+    """Return the Patna anchor zone closest to the given coordinates."""
     target_lat, target_lon = float(lat), float(lon)
     return min(
         ANCHORS,

@@ -3,11 +3,14 @@
 import { useEffect, useState, type ReactNode } from "react";
 import { usePathname, useRouter } from "next/navigation";
 import { api, DEMO_AUTH, LIVE_ENDPOINTS } from "@/lib/apiClient";
+import { DEMO_ROLES, parseDemoRole, roleForDemoUser, type DemoRole } from "@/lib/demoRoles";
+import { startDemoParticipant } from "@/lib/simEngine";
 import type { UserRole } from "@/types/frostpulse";
 
 export default function SessionGate({ role, children }: { role: UserRole; children: ReactNode }) {
   const pathname = usePathname();
   const router = useRouter();
+  const [demoRole, setDemoRole] = useState<DemoRole>();
   const [readyPath, setReadyPath] = useState<string | null>(null);
   const [error, setError] = useState(false);
   const [attempt, setAttempt] = useState(0);
@@ -15,23 +18,38 @@ export default function SessionGate({ role, children }: { role: UserRole; childr
   useEffect(() => {
     let active = true;
     setError(false);
-    api.auth.me().then(async (session) => {
+    const requestedRole = DEMO_AUTH ? parseDemoRole(new URLSearchParams(window.location.search).get("demo")) : undefined;
+    const requested = requestedRole ? DEMO_ROLES[requestedRole] : undefined;
+    const loadSession = requested?.route === pathname
+      ? api.auth.judgeLogin(requested.persona, requested.tier, requested.scopeId)
+      : api.auth.me();
+    loadSession.then(async (session) => {
       if (!active) return;
       if (!session) {
         if (DEMO_AUTH && !LIVE_ENDPOINTS.auth && role === "admin") {
           await api.auth.judgeLogin("admin", "HQ", null);
-          if (active) setReadyPath(pathname);
+          if (active) {
+            setDemoRole("hq");
+            setReadyPath(pathname);
+          }
           return;
         }
         router.replace("/");
       } else if (session.user.role !== role || session.nextRoute !== pathname) {
         router.replace(session.nextRoute);
-      } else setReadyPath(pathname);
+      } else {
+        setDemoRole(DEMO_AUTH && session.user.isJudgeDemo ? requestedRole ?? roleForDemoUser(session.user) : undefined);
+        setReadyPath(pathname);
+      }
     }).catch(() => {
       if (active) setError(true);
     });
     return () => { active = false; };
   }, [attempt, pathname, role, router]);
+
+  useEffect(() => {
+    if (demoRole && readyPath === pathname) return startDemoParticipant(demoRole);
+  }, [demoRole, pathname, readyPath]);
 
   if (readyPath === pathname) return children;
   return (

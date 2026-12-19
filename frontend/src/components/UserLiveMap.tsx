@@ -1,5 +1,7 @@
 "use client";
 
+import { MAP_STYLE_URL, useOfflineMapOnStyleError } from "@/lib/mapStyle";
+import { routeFeatures, routePosition, type ActiveRouteTrack } from "@/lib/simRoutes";
 import { useEffect, useRef } from "react";
 import maplibregl from "maplibre-gl";
 import {
@@ -15,6 +17,7 @@ interface UserLiveMapProps {
   lon: number;
   shelters: Shelter[];
   incidents: Incident[];
+  demoRoutes?: ActiveRouteTrack[];
   onSelectIncident?: (inc: Incident) => void;
   focusPoint?: { lat: number; lon: number } | null;
   fullBleed?: boolean;
@@ -49,11 +52,13 @@ export default function UserLiveMap({
   lon,
   shelters,
   incidents,
+  demoRoutes,
   onSelectIncident,
   focusPoint,
   fullBleed = false,
 }: UserLiveMapProps) {
   const containerRef = useRef<HTMLDivElement | null>(null);
+  const framedRoute = useRef<string | null>(null);
   const mapRef = useRef<maplibregl.Map | null>(null);
   const markersRef = useRef<maplibregl.Marker[]>([]);
   const onSelectIncidentRef = useRef(onSelectIncident);
@@ -70,7 +75,7 @@ export default function UserLiveMap({
     if (!containerRef.current || mapRef.current) return;
     const map = new maplibregl.Map({
       container: containerRef.current,
-      style: "https://tiles.openfreemap.org/styles/liberty",
+      style: MAP_STYLE_URL,
       center: [lon, lat],
       zoom: 13.8,
       pitch: 24,
@@ -83,6 +88,7 @@ export default function UserLiveMap({
       attributionControl: false,
     });
 
+    useOfflineMapOnStyleError(map);
     map.on("load", () => {
       for (const layer of map.getStyle()?.layers || []) {
         const id = layer.id;
@@ -243,6 +249,48 @@ export default function UserLiveMap({
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
+
+  useEffect(() => {
+    const map = mapRef.current;
+    if (!map || !demoRoutes) return;
+    const update = () => {
+      let source = map.getSource("fp-sim-routes") as maplibregl.GeoJSONSource | undefined;
+      const data: GeoJSON.FeatureCollection = {
+        type: "FeatureCollection",
+        features: [
+          ...routeFeatures(demoRoutes),
+          ...demoRoutes.map((route): GeoJSON.Feature<GeoJSON.Point> => ({
+            type: "Feature", properties: {},
+            geometry: { type: "Point", coordinates: routePosition(route.waypoints, route.progress).point },
+          })),
+        ],
+      };
+      if (source) source.setData(data);
+      else {
+        map.addSource("fp-sim-routes", { type: "geojson", data });
+        map.addLayer({
+          id: "fp-sim-route-line", source: "fp-sim-routes", type: "line",
+          filter: ["==", ["geometry-type"], "LineString"],
+          paint: { "line-color": ["case", ["get", "covered"], "#93c5fd", "#34d399"], "line-width": 4 },
+        });
+        map.addLayer({
+          id: "fp-sim-route-responder", source: "fp-sim-routes", type: "circle",
+          filter: ["==", ["geometry-type"], "Point"],
+          paint: { "circle-radius": 7, "circle-color": "#34d399", "circle-stroke-color": "#062e24", "circle-stroke-width": 2 },
+        });
+      }
+      const route = demoRoutes[0];
+      if (route && route.incidentId !== framedRoute.current) {
+        framedRoute.current = route.incidentId;
+        const bounds = new maplibregl.LngLatBounds(route.waypoints[0], route.waypoints[0]);
+        for (const point of route.waypoints) bounds.extend(point);
+        map.fitBounds(bounds, { padding: 45, maxZoom: 16, duration: 750 });
+      }
+    };
+    if (map.isStyleLoaded() || map.getSource("fp-sim-routes")) update();
+    else map.once("load", update);
+    return () => { map.off("load", update); };
+  }, [demoRoutes]);
 
   // Pan camera ONLY when user coordinates or explicit focusPoint actually change — NEVER on 3.5s data polls
   useEffect(() => {

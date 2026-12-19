@@ -56,7 +56,7 @@ def _escalation_recipients(incident: dict) -> list[str]:
 
 
 def _format_escalation_message(incident: dict) -> tuple[str, str]:
-    zone_name = incident.get("zoneName") or incident.get("zoneId") or "Delhi"
+    zone_name = incident.get("zoneName") or incident.get("zoneId") or "Patna"
     reporter = incident.get("reporterName") or "Resident"
     notes = incident.get("notes") or "Emergency SOS escalated to 2km radius"
     lat = incident.get("lat", "")

@@ -9,7 +9,7 @@ from botocore.exceptions import ClientError
 from .forecast import ANCHORS, grid_point, rounded, risk_level
 
 
-GRID_KEY = "WEATHER#GRID"
+GRID_KEY = "WEATHER#GRID#PATNA"
 CATALOG = {entry["zoneId"]: entry for entry in ANCHORS}
 
 

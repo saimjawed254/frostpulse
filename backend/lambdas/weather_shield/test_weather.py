@@ -15,7 +15,7 @@ NOW = datetime(2026, 12, 17, 4, 15, tzinfo=timezone.utc)
 ZONE = forecast.ANCHORS[0]
 ZONE_ID = ZONE["zoneId"]
 MEMBER = {"role": "member", "userId": "member-1", "name": "Test Member",
-          "zoneId": ZONE_ID, "lat": Decimal("28.7299"), "lon": Decimal("77.1636")}
+          "zoneId": ZONE_ID, "lat": Decimal("25.59333"), "lon": Decimal("85.16667")}
 HQ = {"role": "admin", "adminTier": "HQ", "userId": "hq"}
 WARD = {"role": "admin", "adminTier": "WARD", "userId": "ward", "scopeId": ZONE_ID}
 
