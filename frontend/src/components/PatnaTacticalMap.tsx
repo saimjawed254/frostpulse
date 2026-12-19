@@ -1,6 +1,6 @@
 "use client";
 
-import { MAP_STYLE_URL, useOfflineMapOnStyleError } from "@/lib/mapStyle";
+import { MAP_STYLE_URL, attachOfflineMapOnStyleError } from "@/lib/mapStyle";
 import { routeFeatures, type ActiveRouteTrack } from "@/lib/simRoutes";
 import { useEffect, useRef, useState, type MutableRefObject } from "react";
 import maplibregl from "maplibre-gl";
@@ -314,7 +314,7 @@ export default function PatnaTacticalMap({
       });
     });
 
-    useOfflineMapOnStyleError(map);
+    attachOfflineMapOnStyleError(map);
     map.on("load", async () => {
       const [boundaryRes, maskRes, zonesRes, subZonesRes] = await Promise.all([
         fetch("/geo/patna_boundary.geojson"),

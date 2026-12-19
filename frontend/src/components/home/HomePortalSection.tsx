@@ -151,12 +151,16 @@ export function HomePortalSection({
             {demoAuth ? (
               <div>
                 <div className="flex items-center justify-between border-b border-slate-300 pb-3 font-mono text-[10px] tracking-[0.14em] text-slate-500 uppercase">
-                  <span>Patna judge demo</span>
+                  <span>Interactive Sandbox · Patna Example City</span>
                   <span>No password needed</span>
                 </div>
 
-                <Link href="/sandbox" className="my-4 inline-flex rounded-lg bg-[#08182d] px-4 py-2.5 text-sm font-medium text-white hover:bg-sky-900">
-                  Launch all synced views
+                <Link
+                  href="/sandbox"
+                  className="mt-4 mb-1 flex items-center justify-between bg-[#061224] px-4 py-3 font-mono text-[11px] font-medium tracking-[0.14em] text-white uppercase transition hover:bg-[#0e2952]"
+                >
+                  <span>Launch All Synced Views (2×2 Arena)</span>
+                  <span aria-hidden="true">→</span>
                 </Link>
                 <div className="divide-y divide-slate-200 border-b border-slate-200">
                   {SANDBOX_ROLES.map((row) => (

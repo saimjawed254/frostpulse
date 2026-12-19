@@ -1,6 +1,6 @@
 "use client";
 
-import { MAP_STYLE_URL, useOfflineMapOnStyleError } from "@/lib/mapStyle";
+import { MAP_STYLE_URL, attachOfflineMapOnStyleError } from "@/lib/mapStyle";
 import { routeFeatures, routePosition, type ActiveRouteTrack } from "@/lib/simRoutes";
 import { useEffect, useRef } from "react";
 import maplibregl from "maplibre-gl";
@@ -88,7 +88,7 @@ export default function UserLiveMap({
       attributionControl: false,
     });
 
-    useOfflineMapOnStyleError(map);
+    attachOfflineMapOnStyleError(map);
     map.on("load", () => {
       for (const layer of map.getStyle()?.layers || []) {
         const id = layer.id;

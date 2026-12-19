@@ -102,7 +102,7 @@ export function HomeJourneyAndCitySection() {
           imageSrc="/images/hero-isometric-grid.jpg"
           imageAlt="FrostPulse Command Center isometric multi-panel triage and thermal drop thread dispatch views"
           captionTitle="Live Command Views (/admin)"
-          captionText="Patna’s 35-point weather grid, SOS queues, and shelter capacity in one view."
+          captionText="Citywide micro-zone thermal grid, spoken 500m triage guidance, and live shelter capacities in real time."
           ctaHref="/admin"
           ctaLabel="Open Interactive Command Map"
         />

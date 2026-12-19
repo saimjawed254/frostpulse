@@ -2,7 +2,7 @@ import type { Map } from "maplibre-gl";
 
 export const MAP_STYLE_URL = "https://tiles.openfreemap.org/styles/liberty";
 
-export function useOfflineMapOnStyleError(map: Map) {
+export function attachOfflineMapOnStyleError(map: Map) {
   function recoverStyle() {
     if (map.getStyle()?.layers?.length) return;
     map.off("error", recoverStyle);

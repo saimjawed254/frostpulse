@@ -229,9 +229,9 @@ export function ScrollSlowScanStatement({
             <SlicedSectionHeader label={sectionLabel} theme="dark" />
 
             <p className="font-editorial text-[clamp(22px,2.2vw,34px)] leading-[1.3] font-normal tracking-[-0.02em] text-white/90">
-              The Patna Command Center combines{" "}
-              <span className="text-sky-300">35 weather sampling points</span>,{" "}
-              <span className="text-sky-300">500 m SOS alerts and 2 km escalation</span>, and{" "}
+              Built for any city and demonstrated live across Patna—tracking{" "}
+              <span className="text-sky-300">sub-ward cold pockets</span>,{" "}
+              <span className="text-sky-300">spoken 500m triage</span>, and{" "}
               <span className="text-sky-300">real-time shelter capacity</span> on one tactical command
               canvas.
             </p>

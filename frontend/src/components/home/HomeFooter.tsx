@@ -66,7 +66,7 @@ export function HomeFooter() {
             </div>
 
             <p className="max-w-[30ch] text-[14px] leading-[1.65] font-normal text-[#c8daf0]/90">
-              Cold-wave alerts, senior check-ins, and community emergency response for Patna.
+              Building hyperlocal winter resilience that detects cold plunges early, mobilizes nearby neighbors, and routes shelters live.
             </p>
 
             <ul className="space-y-2.5 text-[13px] text-[#dceafa]/90">
