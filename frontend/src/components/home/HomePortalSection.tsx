@@ -151,7 +151,7 @@ export function HomePortalSection({
             {demoAuth ? (
               <div>
                 <div className="flex items-center justify-between border-b border-slate-300 pb-3 font-mono text-[10px] tracking-[0.14em] text-slate-500 uppercase">
-                  <span>Interactive Sandbox · Patna Example City</span>
+                  <span>Patna simulation · Sample data</span>
                   <span>No password needed</span>
                 </div>
 

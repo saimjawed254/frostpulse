@@ -229,7 +229,7 @@ export function ScrollSlowScanStatement({
             <SlicedSectionHeader label={sectionLabel} theme="dark" />
 
             <p className="font-editorial text-[clamp(22px,2.2vw,34px)] leading-[1.3] font-normal tracking-[-0.02em] text-white/90">
-              Built for any city and demonstrated live across Patna—tracking{" "}
+              The Patna simulation shows how FrostPulse tracks{" "}
               <span className="text-sky-300">sub-ward cold pockets</span>,{" "}
               <span className="text-sky-300">spoken 500m triage</span>, and{" "}
               <span className="text-sky-300">real-time shelter capacity</span> on one tactical command

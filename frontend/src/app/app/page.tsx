@@ -303,7 +303,9 @@ export default function UnifiedMemberAppPage() {
         "Help is being alerted near you. Please stay calm and remain in a safe spot.",
         "en"
       );
-      await refreshData();
+      void refreshData().catch(() => {});
+    } catch {
+      pushNotification("SOS", "Could not send SOS. Please try again.", "urgent");
     } finally {
       setSosSending(false);
     }
@@ -1025,19 +1027,19 @@ export default function UnifiedMemberAppPage() {
             {navView === "LIVE" && (
               <div className="flex min-h-0 flex-1 flex-col justify-between pt-0.5">
                 {incomingCalls.length === 0 && (
-                  <div className="flex items-start justify-between gap-3 px-0.5 pt-1 drop-shadow-[0_2px_10px_rgba(2,8,18,0.8)]">
+                  <div className="flex items-start justify-between gap-3 rounded-2xl border border-sky-100/15 bg-[#071423]/90 px-3 py-2.5 shadow-lg backdrop-blur-md">
                     <div>
                       <div className="text-[11px] font-light text-white/75">
-                        {currentZone?.name || "Patna"}
+                        {currentZone?.name || "Patna"}{user.isJudgeDemo && " · Demo weather"}
                       </div>
                       <div className="mt-0.5 flex items-baseline gap-1.5">
                         <span className="font-mono text-[42px] leading-none font-extralight tracking-[-0.04em] text-white tabular-nums">
-                          {currentZone ? currentZone.tempC.toFixed(1) : "11.2"}
+                          {currentZone ? currentZone.tempC.toFixed(1) : "—"}
                         </span>
                         <span className="text-xs font-light text-white/75">°C</span>
                         {currentZone && (
                           <span className="fp-glass ml-1 rounded-full px-2 py-0.5 text-[10px] font-light text-sky-100">
-                            {currentZone.riskLevel === "CRITICAL" ? "Critical" : "Watch"}
+                            {currentZone.riskLevel === "CRITICAL" ? "Critical" : currentZone.riskLevel === "WATCH" ? "Watch" : "Normal"}
                           </span>
                         )}
                       </div>
@@ -1046,7 +1048,7 @@ export default function UnifiedMemberAppPage() {
                         <div className="flex items-baseline gap-2">
                           <span className="text-[10.5px] font-light text-white/65">6h drop</span>
                           <span className="font-mono text-xs text-white/95 tabular-nums">
-                            {currentZone ? `${currentZone.deltaT6h}°C` : "-6.4°C"}
+                            {currentZone ? `${currentZone.deltaT6h}°C` : "—"}
                           </span>
                         </div>
                         <div className="mt-1 h-[2.5px] w-24 overflow-hidden rounded-full bg-white/20">
@@ -1061,7 +1063,7 @@ export default function UnifiedMemberAppPage() {
                     <div className="text-right">
                       <div className="text-[11px] font-light text-white/75">Visibility</div>
                       <div className="mt-0.5 font-mono text-2xl leading-none font-light text-white tabular-nums">
-                        {currentZone?.visibilityM ?? 420}
+                        {currentZone?.visibilityM ?? "—"}
                         <span className="ml-0.5 text-[11px] text-white/70">m</span>
                       </div>
 
@@ -1384,7 +1386,8 @@ export default function UnifiedMemberAppPage() {
                     </div>
                   ) : (
                     <SlideToSos
-                      label="slide for emergency sos"
+                      label="Slide for emergency SOS"
+                      disabled={sosSending}
                       activeSosStatus={activeSos ? (activeSos as Incident).status : null}
                       onTrigger={dispatchEmergencySos}
                     />
@@ -1682,7 +1685,7 @@ export default function UnifiedMemberAppPage() {
           {/* BOTTOM 4 SQUIRCLE GLASS BUTTONS IDENTICAL TO TOP HEADER BUTTONS */}
           <nav
             aria-label="Member app navigation"
-            className="pointer-events-auto mt-2.5 flex shrink-0 items-center justify-between px-1"
+            className="pointer-events-auto mt-2 grid shrink-0 grid-cols-4 gap-1 rounded-2xl border border-sky-100/15 bg-[#071423]/95 p-1"
           >
             {(
               [
@@ -1699,14 +1702,16 @@ export default function UnifiedMemberAppPage() {
                   type="button"
                   title={label}
                   aria-label={label}
+                  aria-pressed={active}
                   onClick={() => setNavView(id)}
-                  className={`flex h-11 w-11 items-center justify-center rounded-[15px] transition active:scale-95 ${
+                  className={`flex min-h-11 min-w-0 flex-col items-center justify-center gap-0.5 rounded-xl px-0.5 text-[10px] font-medium leading-tight transition active:scale-95 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-sky-200 ${
                     active
-                      ? "fp-glass-grad text-white shadow-[0_10px_24px_rgba(163,184,209,0.22)]"
-                      : "bg-[#070c16]/48 text-white/35 backdrop-blur-lg hover:bg-[#0c1424]/65 hover:text-white/80"
+                      ? "bg-sky-300/20 text-white"
+                      : "text-slate-200 hover:bg-white/10 hover:text-white"
                   }`}
                 >
-                  <Icon className="h-[18px] w-[18px]" />
+                  <Icon aria-hidden="true" className="h-4 w-4" />
+                  <span>{label}</span>
                 </button>
               );
             })}
