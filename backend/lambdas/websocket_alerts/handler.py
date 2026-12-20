@@ -17,7 +17,7 @@ def _ws_response(status_code: int, body: str | dict = "") -> dict:
 
 
 def _verify_access_token(user_id: str, access_token: str) -> bool:
-    """Verify optional Cognito access token matches user_id."""
+    """Verify the required Cognito access token matches user_id."""
     try:
         user = cognito().get_user(AccessToken=access_token)
         attrs = {item["Name"]: item["Value"] for item in user.get("UserAttributes", [])}
@@ -39,7 +39,7 @@ def _handle_connect(event: dict) -> dict:
         return _ws_response(401, "Missing userId")
 
     access_token = (query.get("accessToken") or "").strip()
-    if access_token and not _verify_access_token(user_id, access_token):
+    if not access_token or not _verify_access_token(user_id, access_token):
         return _ws_response(401, "Invalid session")
 
     profile = get_profile(user_id)

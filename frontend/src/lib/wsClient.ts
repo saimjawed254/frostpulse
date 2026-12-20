@@ -20,8 +20,7 @@ export function connectRealtime(
   let heartbeatTimer: ReturnType<typeof setInterval> | null = null;
   let retryDelayMs = 3000;
 
-  // Always subscribe to cross-tab BroadcastChannel mock bus so multi-tab demos sync instantaneously
-  const unsubMock = subscribeMockBus(onEvent);
+  const unsubMock = IS_LIVE_API ? undefined : subscribeMockBus(onEvent);
 
   const pollId = setInterval(() => {
     if (typeof document !== "undefined" && document.visibilityState === "hidden") return;
@@ -35,11 +34,10 @@ export function connectRealtime(
     if (typeof document !== "undefined" && document.visibilityState === "hidden") return;
     try {
       const accessToken = loadAccessToken();
-      const accessParam =
-        accessToken && !accessToken.startsWith("mock-")
-          ? `&accessToken=${encodeURIComponent(accessToken)}`
-          : "";
-      const url = `${WS_URL}?userId=${encodeURIComponent(params.userId)}&role=${encodeURIComponent(params.role)}${accessParam}`;
+      if (!IS_LIVE_API || !accessToken?.trim() || accessToken.startsWith("mock-")) return;
+      const url = new URL(WS_URL);
+      url.searchParams.set("userId", params.userId);
+      url.searchParams.set("accessToken", accessToken);
       const socket = new WebSocket(url);
       ws = socket;
 
@@ -102,7 +100,7 @@ export function connectRealtime(
     }
     if (heartbeatTimer) clearInterval(heartbeatTimer);
     if (reconnectTimer) clearTimeout(reconnectTimer);
-    unsubMock();
+    unsubMock?.();
     ws?.close();
   };
 }

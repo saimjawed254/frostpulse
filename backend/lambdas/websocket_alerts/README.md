@@ -2,7 +2,7 @@
 
 This module handles persistent WebSocket connections (`wss://.../prod`), targeted realtime fanout across all eight `WsEventType` events, stale socket cleanup (`410 GoneException`), and Amazon SNS + Amazon SES alerts when an incident escalates to `ESCALATED_2KM`.
 
-- **Verified Connection Profiles:** `$connect` requires `userId` and looks up the user's current `role`, `adminTier`, `scopeId`, and `zoneId` from `FrostPulse_Users` (with optional Cognito `accessToken` validation) before saving the socket to `FrostPulse_Connections` with a 24-hour `expiresAt` TTL.
+- **Verified Connection Profiles:** `$connect` requires `userId` and looks up the user's current `role`, `adminTier`, `scopeId`, and `zoneId` from `FrostPulse_Users` after validating a required Cognito `accessToken` against the verified user before saving the socket to `FrostPulse_Connections` with a 24-hour `expiresAt` TTL.
 - **Targeted Fanout (`fanout.py`):**
   - `VOICE_CALL_INCOMING`: pushed only to targeted `0–500m` responders (never echoed to the reporter).
   - `CAMP_TASK_ASSIGNED`: pushed to `HQ`, matching `WARD`, assigned `CAMP` (`targetShelterId`), and assigned volunteer.
