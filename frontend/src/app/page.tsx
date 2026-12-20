@@ -202,7 +202,7 @@ export default function HomePage() {
       <GlobalPageLensCursor />
 
       {/* ACT 00: CLEAN BLACK WEBGL HERO */}
-      <HomeHero />
+      <HomeHero demoAuth={DEMO_AUTH} />
 
       {/* SEAM 01: Ink Bleed (Codrops SeamTransitions #01) sampling live Hero WebGL threads -> Pure White */}
       <InkSeamBridge
