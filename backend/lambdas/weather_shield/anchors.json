@@ -4,7 +4,7 @@
   {"zoneId": "zone_patna_city", "name": "Patna City", "wardCode": "PT-03", "lat": 25.595, "lon": 85.221, "radiusM": 1700},
   {"zoneId": "zone_kumhrar", "name": "Kumhrar", "wardCode": "PT-04", "lat": 25.5916, "lon": 85.1863, "radiusM": 1600},
   {"zoneId": "zone_rajendra_nagar", "name": "Rajendra Nagar", "wardCode": "PT-05", "lat": 25.6032, "lon": 85.1627, "radiusM": 1600},
-  {"zoneId": "zone_transport_nagar", "name": "Transport Nagar", "wardCode": "PT-06", "lat": 25.578, "lon": 85.193, "radiusM": 1700},
+  {"zoneId": "zone_transport_nagar", "name": "Transport Nagar", "wardCode": "PT-06", "lat": 25.57914, "lon": 85.18844, "radiusM": 1700},
   {"zoneId": "zone_gandhi_maidan", "name": "Gandhi Maidan", "wardCode": "PT-07", "lat": 25.6125, "lon": 85.1411, "radiusM": 1500},
   {"zoneId": "zone_digha", "name": "Digha", "wardCode": "PT-08", "lat": 25.6459, "lon": 85.0952, "radiusM": 1800},
   {"zoneId": "zone_patliputra", "name": "Patliputra Colony", "wardCode": "PT-09", "lat": 25.626, "lon": 85.1125, "radiusM": 1500},

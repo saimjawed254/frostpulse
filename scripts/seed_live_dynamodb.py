@@ -4,8 +4,8 @@
 Usage:
   python scripts/seed_live_dynamodb.py [--region us-east-1] [--reset]
 
-Only touches items marked with `isSeedDemo=True` (plus resetting seeded incident state),
-never overwriting real signed-up Cognito accounts.
+Creates new seed keys and refreshes rows marked with `isSeedDemo=True`.
+A conditional write leaves any unmarked row at a seed key untouched.
 """
 
 from __future__ import annotations
@@ -15,6 +15,7 @@ from datetime import datetime, timedelta, timezone
 from decimal import Decimal
 import boto3
 from boto3.dynamodb.conditions import Attr
+from botocore.exceptions import ClientError
 
 PATNA_ZONES = [
     ("zone_kankarbagh", "Kankarbagh", 25.59333, 85.16667),
@@ -22,7 +23,7 @@ PATNA_ZONES = [
     ("zone_patna_city", "Patna City", 25.5950, 85.2210),
     ("zone_kumhrar", "Kumhrar", 25.5916, 85.1863),
     ("zone_rajendra_nagar", "Rajendra Nagar", 25.6032, 85.1627),
-    ("zone_transport_nagar", "Transport Nagar", 25.5780, 85.1930),
+    ("zone_transport_nagar", "Transport Nagar", 25.57914, 85.18844),
     ("zone_gandhi_maidan", "Gandhi Maidan", 25.6125, 85.1411),
     ("zone_digha", "Digha", 25.6459, 85.0952),
     ("zone_patliputra", "Patliputra Colony", 25.6260, 85.1125),
@@ -356,32 +357,37 @@ def build_baseline_incidents(now_dt: datetime) -> list[dict]:
     ]
 
 
-def clear_seed_data(users_table, incidents_table) -> tuple[int, int]:
-    deleted_users = 0
-    scan_kwargs: dict = {"FilterExpression": Attr("isSeedDemo").eq(True)}
+def clear_seed_data(table, key: str) -> int:
+    deleted = 0
+    seeded = Attr("isSeedDemo").eq(True)
+    scan_kwargs = {"FilterExpression": seeded}
     while True:
-        resp = users_table.scan(**scan_kwargs)
-        with users_table.batch_writer() as batch:
-            for item in resp.get("Items", []):
-                batch.delete_item(Key={"userId": item["userId"]})
-                deleted_users += 1
-        if "LastEvaluatedKey" not in resp:
-            break
-        scan_kwargs["ExclusiveStartKey"] = resp["LastEvaluatedKey"]
+        response = table.scan(**scan_kwargs)
+        for item in response.get("Items", []):
+            try:
+                table.delete_item(Key={key: item[key]}, ConditionExpression=seeded)
+            except ClientError as error:
+                if error.response["Error"]["Code"] != "ConditionalCheckFailedException":
+                    raise
+            else:
+                deleted += 1
+        if "LastEvaluatedKey" not in response:
+            return deleted
+        scan_kwargs["ExclusiveStartKey"] = response["LastEvaluatedKey"]
 
-    deleted_incidents = 0
-    scan_kwargs = {"FilterExpression": Attr("isSeedDemo").eq(True)}
-    while True:
-        resp = incidents_table.scan(**scan_kwargs)
-        with incidents_table.batch_writer() as batch:
-            for item in resp.get("Items", []):
-                batch.delete_item(Key={"incidentId": item["incidentId"]})
-                deleted_incidents += 1
-        if "LastEvaluatedKey" not in resp:
-            break
-        scan_kwargs["ExclusiveStartKey"] = resp["LastEvaluatedKey"]
 
-    return deleted_users, deleted_incidents
+def write_seed_data(table, key: str, items: list[dict]) -> int:
+    written = 0
+    may_write = Attr(key).not_exists() | Attr("isSeedDemo").eq(True)
+    for item in items:
+        try:
+            table.put_item(Item=item, ConditionExpression=may_write)
+        except ClientError as error:
+            if error.response["Error"]["Code"] != "ConditionalCheckFailedException":
+                raise
+        else:
+            written += 1
+    return written
 
 
 def main() -> None:
@@ -397,7 +403,8 @@ def main() -> None:
     incidents_table = ddb.Table(args.incidents_table)
 
     if args.reset:
-        du, di = clear_seed_data(users_table, incidents_table)
+        du = clear_seed_data(users_table, "userId")
+        di = clear_seed_data(incidents_table, "incidentId")
         print(f"Cleared prior seed items: users={du}, incidents={di}")
 
     now_dt = datetime.now(timezone.utc)
@@ -405,18 +412,10 @@ def main() -> None:
     users = build_seed_users(now_iso)
     incidents = build_baseline_incidents(now_dt)
 
-    with users_table.batch_writer() as batch:
-        for item in users:
-            batch.put_item(Item=item)
-
-    with incidents_table.batch_writer() as batch:
-        for item in incidents:
-            batch.put_item(Item=item)
-
-    vol_count = sum(1 for u in users if u.get("volunteerMode"))
-    mem_count = sum(1 for u in users if not u.get("volunteerMode"))
-    print(f"Seeded {args.users_table}: {len(users)} users ({vol_count} responders/vans, {mem_count} high-risk members)")
-    print(f"Seeded {args.incidents_table}: {len(incidents)} baseline incidents")
+    written_users = write_seed_data(users_table, "userId", users)
+    written_incidents = write_seed_data(incidents_table, "incidentId", incidents)
+    print(f"Seeded {args.users_table}: {written_users} users; skipped {len(users) - written_users} existing non-seed keys")
+    print(f"Seeded {args.incidents_table}: {written_incidents} incidents; skipped {len(incidents) - written_incidents} existing non-seed keys")
 
 
 if __name__ == "__main__":

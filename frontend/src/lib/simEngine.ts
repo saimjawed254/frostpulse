@@ -176,7 +176,7 @@ function advanceWorld() {
       volunteerId: responder.userId,
       targetShelterId: driverNeeded ? incident.targetShelterId ?? DEMO_CAMP : undefined,
       reliefItems: incident.reliefItems,
-    });
+    }, true);
   }
   for (const checkin of world.checkins) {
     if (checkin.zoneId === DEMO_ZONE && fresh(checkin.createdAt) && age(checkin.createdAt) >= 6000) {

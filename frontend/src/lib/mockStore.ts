@@ -281,7 +281,8 @@ export function mockCreateSos(payload: {
 
 export function mockAssignIncident(
   incidentId: string,
-  payload: { volunteerId: string; targetShelterId?: string | null; reliefItems?: string[] }
+  payload: { volunteerId: string; targetShelterId?: string | null; reliefItems?: string[] },
+  allowDemoRoadLookup = false
 ): Incident {
   const db = readDb();
   const vol = db.volunteers.find((v) => v.userId === payload.volunteerId);
@@ -334,7 +335,7 @@ export function mockAssignIncident(
       etaSeconds: Math.max(8, Math.ceil(totalDistanceM / 16)), startedAt: Date.now(),
     };
     db.activeRoutes.push(track);
-    if (typeof window !== "undefined") {
+    if (allowDemoRoadLookup && typeof window !== "undefined") {
       void getSimulatedRoadRoute(stops).then((road) => {
         if (!road) return;
         const current = readDb();

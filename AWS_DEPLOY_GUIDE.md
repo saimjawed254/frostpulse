@@ -53,7 +53,7 @@ Write-Host "Save your AdminInviteCode securely: $invite"
   -FrontendOrigin "http://localhost:3000" `
   -BillingAlertEmail "your-email@example.com" `
   -AdminInviteCode $invite `
-  -EnableWeatherSimulator "true" `
+  -EnableWeatherSimulator "false" `
   -WriteFrontendEnv
 ```
 

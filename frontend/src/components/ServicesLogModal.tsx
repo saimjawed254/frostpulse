@@ -176,9 +176,9 @@ export default function ServicesLogModal({
                             {inc.reporterName} · {inc.zoneName}
                           </h4>
                           <p className="mt-0.5 truncate text-xs font-light text-white/60">
-                            {inc.assignedVolunteer
-                              ? `${inc.assignedVolunteer.name} (${inc.assignedVolunteer.distanceM ?? 250}m · ${inc.assignedVolunteer.etaMin ?? 3}m ETA)`
-                              : "Awaiting volunteer assignment"}
+                            {inc.assignedVolunteer?.name ?? "Awaiting volunteer assignment"}
+                            {inc.assignedVolunteer?.distanceM != null ? ` · ${inc.assignedVolunteer.distanceM}m` : ""}
+                            {inc.assignedVolunteer?.etaMin != null ? ` · ${inc.assignedVolunteer.etaMin}m estimated ETA` : ""}
                             {inc.targetShelterName ? ` → ${inc.targetShelterName}` : ""}
                           </p>
                         </div>

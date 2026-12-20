@@ -1,8 +1,8 @@
 "use client";
 
-import { MAP_STYLE_URL, attachOfflineMapOnStyleError } from "@/lib/mapStyle";
+import { attachOfflineMapOnStyleError, createInteractiveMap, MAP_STYLE_URL, mapPixelRatio } from "@/lib/mapStyle";
 import { routeFeatures, routePosition, type ActiveRouteTrack } from "@/lib/simRoutes";
-import { useEffect, useRef } from "react";
+import { useEffect, useRef, useState } from "react";
 import maplibregl from "maplibre-gl";
 import {
   lowPolyClinicSvg,
@@ -57,6 +57,7 @@ export default function UserLiveMap({
   focusPoint,
   fullBleed = false,
 }: UserLiveMapProps) {
+  const [mapUnavailable, setMapUnavailable] = useState(false);
   const containerRef = useRef<HTMLDivElement | null>(null);
   const framedRoute = useRef<string | null>(null);
   const mapRef = useRef<maplibregl.Map | null>(null);
@@ -72,21 +73,29 @@ export default function UserLiveMap({
   } | null>(null);
 
   useEffect(() => {
-    if (!containerRef.current || mapRef.current) return;
-    const map = new maplibregl.Map({
+    if (mapUnavailable || !containerRef.current || mapRef.current) return;
+    const map = createInteractiveMap({
       container: containerRef.current,
       style: MAP_STYLE_URL,
       center: [lon, lat],
       zoom: 13.8,
       pitch: 24,
       bearing: 0,
-      pixelRatio: Math.min(2, window.devicePixelRatio || 1),
+      pixelRatio: mapPixelRatio(),
       dragPan: true,
       dragRotate: false,
       pitchWithRotate: false,
       touchPitch: false,
       attributionControl: false,
     });
+    if (!map) {
+      setMapUnavailable(true);
+      return;
+    }
+
+    const canvas = map.getCanvas();
+    const handleContextLost = () => setMapUnavailable(true);
+    canvas.addEventListener("webglcontextlost", handleContextLost);
 
     attachOfflineMapOnStyleError(map);
     map.on("load", () => {
@@ -241,6 +250,7 @@ export default function UserLiveMap({
     ro.observe(containerRef.current);
 
     return () => {
+      canvas.removeEventListener("webglcontextlost", handleContextLost);
       ro.disconnect();
       markersRef.current.forEach((m) => m.remove());
       markersRef.current = [];
@@ -248,7 +258,7 @@ export default function UserLiveMap({
       mapRef.current = null;
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, []);
+  }, [mapUnavailable]);
 
   useEffect(() => {
     const map = mapRef.current;
@@ -378,17 +388,15 @@ export default function UserLiveMap({
     void lowPolyUnhousedSvg;
   }, [lat, lon, shelters, incidents]);
 
-  if (fullBleed) {
-    return (
-      <div className="relative h-full w-full bg-[#0f2947]">
-        <div ref={containerRef} className="h-full w-full" />
-      </div>
-    );
-  }
-
   return (
-    <div className="relative h-56 w-full overflow-hidden rounded-2xl bg-[#0f2947]">
-      <div ref={containerRef} className="h-full w-full" />
+    <div className={fullBleed
+      ? "relative h-full w-full bg-[#0f2947]"
+      : "relative h-56 w-full overflow-hidden rounded-2xl bg-[#0f2947]"}>
+      {mapUnavailable ? (
+        <div role="status" className="grid h-full place-content-center p-5 text-center text-sm text-slate-200">
+          Interactive map unavailable. SOS and shelter controls are still available.
+        </div>
+      ) : <div ref={containerRef} className="h-full w-full" />}
     </div>
   );
 }

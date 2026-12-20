@@ -129,17 +129,7 @@ export default function AdminCommandCenterPage() {
           const scopedInc = incAll.filter((incident) => isInJurisdiction({
             zoneId: incident.zoneId, targetShelterId: incident.targetShelterId ?? undefined,
           }, adminUser));
-          setDemoRoutes((prev) =>
-            syncLiveRouteTracks(prev, scopedInc, vList, sList, (incidentId, actorId, waypoints, totalDistanceM) => {
-              setDemoRoutes((current) =>
-                current.map((track) =>
-                  track.incidentId === incidentId && track.actorId === actorId
-                    ? { ...track, waypoints, totalDistanceM, etaSeconds: Math.max(12, Math.ceil(totalDistanceM / 14)) }
-                    : track
-                )
-              );
-            })
-          );
+          setDemoRoutes((prev) => syncLiveRouteTracks(prev, scopedInc, vList, sList));
         }
         setZones(gridRes.zones);
         setWeatherGrid(gridRes.gridPoints);
@@ -1668,7 +1658,7 @@ export default function AdminCommandCenterPage() {
                             <p className="truncate text-[10px] font-light text-white/50">
                               {inc.zoneName} · {inc.reliefItems?.join(", ") || inc.triage.dispatchType}
                             </p>
-                            {route && <p className="text-[10px] text-sky-200">{routeProgressLabel(route)}</p>}
+                            {route && <p className="text-[10px] text-sky-200">{routeProgressLabel(route, !DEMO_AUTH)}</p>}
                           </div>
 
                           {nextStatus ? (
