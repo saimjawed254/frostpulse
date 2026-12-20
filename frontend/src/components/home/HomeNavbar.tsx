@@ -8,9 +8,9 @@ import { ScrollTrigger } from "gsap/ScrollTrigger";
 const NAV_ITEMS = [
   { id: "hero-band", label: "Overview" },
   { id: "blind-spot", label: "Blind Spot" },
-  { id: "three-loops", label: "Architecture" },
+  { id: "three-loops", label: "AWS Core" },
   { id: "journey", label: "Rescue Flow" },
-  { id: "city-sandbox", label: "City Sandbox" },
+  { id: "city-sandbox", label: "Command Map" },
   { id: "portal", label: "Access" },
 ];
 
@@ -156,7 +156,7 @@ export function HomeNavbar() {
                   : "bg-white/85 text-[#061224] shadow-[0_4px_14px_rgba(6,18,36,0.06)] hover:bg-white"
               }`}
             >
-              Citizen PWA
+              Resident App
             </Link>
             <Link
               href="/admin"

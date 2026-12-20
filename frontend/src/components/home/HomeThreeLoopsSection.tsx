@@ -4,29 +4,29 @@ import { ScrollEntryStatement, type EntryBeat } from "./ScrollEntryStatement";
 
 const ENTRY_BEATS: [EntryBeat, EntryBeat, EntryBeat] = [
   {
-    id: "shield",
-    triggerText: "proactive cold-snap shield",
+    id: "bedrock",
+    triggerText: "Bedrock & Polly triage",
     description:
-      "Samples micro-zones every 15 minutes for sudden ΔT ≥ 10°C drops and triggers spoken senior check-ins with family fallback.",
+      "Amazon Bedrock scores emergency severity and builds responder checklists, while Polly synthesizes bilingual English and Hindi voice briefs in S3.",
   },
   {
-    id: "rescue",
-    triggerText: "unified peer rescue",
+    id: "stepfunctions",
+    triggerText: "Step Functions escalation",
     description:
-      "One network replaces siloed apps: pressing SOS dials neighbors within 500m via spoken brief before expanding to 2 km.",
+      "Automated state-machine timers alert verified responders within 500 m first, widening to 2 km with SNS and SES alerts if unanswered.",
   },
   {
-    id: "subsidiarity",
-    triggerText: "strict subsidiarity",
+    id: "authority",
+    triggerText: "scoped Cognito authority",
     description:
-      "Camp Desks confirm bed handoffs, Ward Coordinators route local vans, and City HQ handles cross-ward backup only.",
+      "Server-enforced JWT tiers isolate resident apps, shelter bed desks, ward relief dispatch, and city-wide HQ backup.",
   },
 ];
 
 export function HomeThreeLoopsSection() {
   return (
     <section id="three-loops" className="relative bg-[#030812] text-white">
-      <ScrollEntryStatement label="02 · Unified Protection Architecture" beats={ENTRY_BEATS} theme="dark" />
+      <ScrollEntryStatement label="02 · Serverless AWS Core" beats={ENTRY_BEATS} theme="dark" />
     </section>
   );
 }

@@ -16,14 +16,15 @@ function SandboxFrame({ role }: { role: DemoRole }) {
   const frameSlot = useRef<HTMLDivElement>(null);
   const [scale, setScale] = useState(0);
   const isMobileView = DEMO_ROLES[role].route === "/app";
-  const width = isMobileView ? 390 : 1280;
-  const height = isMobileView ? 844 : 800;
+  const width = isMobileView ? 390 : 1366;
+  const height = isMobileView ? 844 : 840;
 
   useEffect(() => {
     const slot = frameSlot.current;
     if (!slot) return;
 
     const fit = (availableWidth: number, availableHeight: number) => {
+      if (availableWidth <= 0 || availableHeight <= 0) return;
       setScale(Math.min(availableWidth / width, availableHeight / height));
     };
     fit(slot.clientWidth, slot.clientHeight);
@@ -35,8 +36,16 @@ function SandboxFrame({ role }: { role: DemoRole }) {
   }, [width, height]);
 
   return (
-    <div ref={frameSlot} className="relative aspect-[16/10] overflow-hidden bg-[#030812]">
+    <div
+      ref={frameSlot}
+      className={
+        isMobileView
+          ? "relative h-full min-h-[500px] w-full flex-1 overflow-hidden bg-[#030812]"
+          : "relative h-full min-h-[420px] w-full flex-1 overflow-hidden bg-[#030812]"
+      }
+    >
       <iframe
+        key={role}
         name={`frostpulse-demo-${role}`}
         title={DEMO_ROLES[role].title}
         src={demoHref(role)}
@@ -93,13 +102,12 @@ function SosProgress({ incident }: { incident: Incident | null }) {
 }
 
 export default function SandboxPage() {
-  const [desk, setDesk] = useState<"hq" | "camp">("hq");
+  const [adminDesk, setAdminDesk] = useState<"hq" | "ward" | "camp">("hq");
   const [speed, setSpeed] = useState<1 | 2>(1);
   const [bots, setBots] = useState<"smart" | "always">("smart");
   const [status, setStatus] = useState("");
   const [latestSos, setLatestSos] = useState<Incident | null>(null);
   useEffect(() => {
-    if (!DEMO_AUTH) return;
     const { simState } = readDb();
     setSpeed(simState.speed);
     setBots(simState.bots);
@@ -118,9 +126,11 @@ export default function SandboxPage() {
     return () => { unsubscribe(); stopParticipation(); };
   }, []);
 
-  if (!DEMO_AUTH) return <main className="p-8">Judge simulation is disabled. <Link href="/">Return home</Link></main>;
-
-  const roles: DemoRole[] = ["citizen", "volunteer", "ward", desk];
+  const roles: Array<{ role: DemoRole; label: string }> = [
+    { role: adminDesk, label: DEMO_ROLES[adminDesk].title },
+    { role: "citizen", label: "Resident (SOS)" },
+    { role: "volunteer", label: "Responder (0–500 m)" },
+  ];
   function updateOptions(nextSpeed: 1 | 2, nextBots: "smart" | "always") {
     const world = readDb();
     world.simState = { ...world.simState, speed: nextSpeed, bots: nextBots };
@@ -163,23 +173,57 @@ export default function SandboxPage() {
         <p className="ml-auto text-xs text-sky-200" role="status">{status}</p>
       </header>
       <SosProgress incident={latestSos} />
-      <div className="overflow-x-auto pb-2">
-        <div className="mx-auto grid w-full min-w-[60rem] max-w-[max(60rem,calc((100dvh-13rem)*1.6))] grid-cols-2 gap-3">
-          {roles.map((role, panelIndex) => (
-            <section key={role} className="min-w-0 overflow-hidden rounded-xl border border-slate-700">
-              <div className="flex items-center justify-between bg-slate-900 px-3 py-2 text-sm">
-                <h2>{DEMO_ROLES[role].title}</h2>
-                <div className="flex items-center gap-3">
-                  {panelIndex === 3 && <button onClick={() => setDesk(desk === "hq" ? "camp" : "hq")}>
-                    Switch to {desk === "hq" ? "Shelter desk" : "City HQ"}
-                  </button>}
-                  <Link href={demoHref(role)} target="_blank" className="text-sky-300">Open full view</Link>
+      {/* 1 Row × 3 Columns: Wide Admin Stage (left) + Portrait Resident & Responder Phones (right) */}
+      <div className="flex flex-col gap-3 lg:h-[calc(100dvh-10.5rem)] lg:min-h-[540px] lg:flex-row">
+        {roles.map(({ role, label }, panelIndex) => {
+          const isAdminPanel = panelIndex === 0;
+          return (
+            <section
+              key={isAdminPanel ? "admin-stage" : role}
+              className={
+                isAdminPanel
+                  ? "flex min-h-[460px] min-w-0 flex-1 flex-col overflow-hidden rounded-xl border border-slate-700 lg:h-full"
+                  : "flex min-h-[540px] shrink-0 flex-col overflow-hidden rounded-xl border border-slate-700 sm:mx-auto sm:w-[320px] lg:mx-0 lg:h-full lg:w-[clamp(245px,21vw,340px)]"
+              }
+            >
+              <div className="flex shrink-0 items-center justify-between gap-2 bg-slate-900 px-3 py-2 text-xs sm:text-sm">
+                <h2 className="truncate font-medium text-white">{label}</h2>
+                <div className="flex items-center gap-2">
+                  {isAdminPanel && (
+                    <div className="flex items-center rounded-lg bg-slate-800 p-0.5 text-[11px]">
+                      {(
+                        [
+                          { id: "hq", name: "HQ" },
+                          { id: "ward", name: "Ward" },
+                          { id: "camp", name: "Shelter" },
+                        ] as const
+                      ).map((tab) => (
+                        <button
+                          key={tab.id}
+                          type="button"
+                          onClick={() => setAdminDesk(tab.id)}
+                          className={`rounded-md px-2 py-0.5 transition ${
+                            adminDesk === tab.id
+                              ? "bg-sky-500/25 font-medium text-sky-200"
+                              : "text-slate-300 hover:text-white"
+                          }`}
+                        >
+                          {tab.name}
+                        </button>
+                      ))}
+                    </div>
+                  )}
+                  {DEMO_AUTH && (
+                    <Link href={demoHref(role)} target="_blank" className="shrink-0 text-xs text-sky-300">
+                      Open
+                    </Link>
+                  )}
                 </div>
               </div>
               <SandboxFrame role={role} />
             </section>
-          ))}
-        </div>
+          );
+        })}
       </div>
     </main>
   );

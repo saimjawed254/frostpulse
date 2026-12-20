@@ -532,16 +532,29 @@ def _handle_camp_status(profile: dict, incident_id: str, data: dict, now: dateti
 
 
 def _handle_request_backup(profile: dict, incident_id: str, data: dict, now: datetime) -> tuple[int, dict]:
-    _authorize_admin(profile, "WARD", "CAMP")
     incident = get_incident(_valid_id(incident_id))
-    if not _in_admin_scope(profile, incident):
-        raise ApiError(403, "FORBIDDEN", "Incident is outside your jurisdiction.")
+    if incident.get("status") in ("RESOLVED", "DECLINED"):
+        raise ApiError(409, "INVALID_TRANSITION", "Closed incidents cannot request backup.")
+
+    role = profile.get("role")
+    if role == "admin":
+        _authorize_admin(profile, "WARD", "CAMP")
+        if not _in_admin_scope(profile, incident):
+            raise ApiError(403, "FORBIDDEN", "Incident is outside your jurisdiction.")
+    elif role == "member":
+        assigned_id = (incident.get("assignedVolunteer") or {}).get("userId")
+        if assigned_id != profile["userId"]:
+            raise ApiError(403, "FORBIDDEN", "Only the assigned responder can request scene backup.")
+    else:
+        raise ApiError(403, "FORBIDDEN", "Your account cannot perform this action.")
+
     reason = string(data, "reason", 500).strip()
     if not reason:
         raise invalid("reason")
 
+    detail = reason if role == "admin" else f"Responder {profile['name']}: {reason}"
     timeline = list(incident.get("timeline") or [])
-    timeline.append({"at": stamp(now), "event": "HQ_BACKUP_REQUESTED", "detail": reason})
+    timeline.append({"at": stamp(now), "event": "HQ_BACKUP_REQUESTED", "detail": detail})
     updated = update_incident_fields(
         incident["incidentId"],
         {"hqBackupRequested": True, "timeline": timeline},

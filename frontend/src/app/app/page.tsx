@@ -98,6 +98,8 @@ export default function UnifiedMemberAppPage() {
   const [updatingDetails, setUpdatingDetails] = useState(false);
   const [cancelSosConfirmOpen, setCancelSosConfirmOpen] = useState(false);
   const [endingSos, setEndingSos] = useState(false);
+  const [backupDrawerOpen, setBackupDrawerOpen] = useState(false);
+  const [backupBusy, setBackupBusy] = useState(false);
 
   // Unhoused Report Modal
   const [reportOpen, setReportOpen] = useState(false);
@@ -697,6 +699,26 @@ export default function UnifiedMemberAppPage() {
     if (DEMO_AUTH) mockEscalateIncident(inc.incidentId, "Responder declined. Searching within 2 km.");
   }
 
+  async function handleRequestSceneBackup(inc: Incident, reason: string) {
+    if (backupBusy) return;
+    setBackupBusy(true);
+    try {
+      const updated = await api.incidents.requestBackup(inc.incidentId, `${user.name}: ${reason}`);
+      setIncidents((prev) => prev.map((item) => (item.incidentId === updated.incidentId ? updated : item)));
+      setBackupDrawerOpen(false);
+      pushNotification("Backup Requested", `Ward & HQ alerted: ${reason}`, "warn");
+      await refreshData();
+    } catch (err) {
+      pushNotification(
+        "Backup Failed",
+        err instanceof Error ? err.message : "Could not notify Ward/HQ right now.",
+        "urgent"
+      );
+    } finally {
+      setBackupBusy(false);
+    }
+  }
+
   // TEMP_DEV_BYPASS: Trigger incoming neighbor calls (cycling multiple callers to test multi-call carousel)
   async function simulateIncomingCall() {
     setNotifOpen(false);
@@ -1026,7 +1048,7 @@ export default function UnifiedMemberAppPage() {
                 <div className="mt-0.5 font-normal text-white">
                   Helping {activeMission.reporterName} · {activeMission.zoneName}
                 </div>
-                <div className="mt-2 grid grid-cols-3 gap-1.5 text-[11px]">
+                <div className="mt-2 grid grid-cols-4 gap-1.5 text-[11px]">
                   <a
                     href={mapsLink(activeMission.lat, activeMission.lon)}
                     target="_blank"
@@ -1052,6 +1074,18 @@ export default function UnifiedMemberAppPage() {
                   </button>
                   <button
                     type="button"
+                    disabled={backupBusy || activeMission.hqBackupRequested}
+                    onClick={() => setBackupDrawerOpen((prev) => !prev)}
+                    className={`min-h-[32px] rounded-xl font-medium ${
+                      activeMission.hqBackupRequested
+                        ? "bg-red-500/25 text-red-100 opacity-80"
+                        : "bg-red-500/75 text-white hover:bg-red-400"
+                    }`}
+                  >
+                    {activeMission.hqBackupRequested ? "Alerted" : "Backup"}
+                  </button>
+                  <button
+                    type="button"
                     onClick={() =>
                       api.incidents
                         .updateStatus(activeMission.incidentId, {
@@ -1060,6 +1094,7 @@ export default function UnifiedMemberAppPage() {
                           note: "Assisted & stabilized",
                         })
                         .then(() => {
+                          setBackupDrawerOpen(false);
                           dismissedIncidentIdsRef.current.add(activeMission.incidentId);
                           return refreshData();
                         })
@@ -1069,6 +1104,30 @@ export default function UnifiedMemberAppPage() {
                     Resolved
                   </button>
                 </div>
+                {backupDrawerOpen && !activeMission.hqBackupRequested && (
+                  <div className="mt-2 space-y-1.5 border-t border-white/10 pt-2">
+                    <p className="text-[10.5px] text-amber-100/90">
+                      Request urgent backup from Ward &amp; HQ:
+                    </p>
+                    <div className="flex flex-wrap gap-1.5">
+                      {[
+                        "Ambulance / severe case",
+                        "Relief van / blankets",
+                        "Need 2nd responder",
+                      ].map((reason) => (
+                        <button
+                          key={reason}
+                          type="button"
+                          disabled={backupBusy}
+                          onClick={() => void handleRequestSceneBackup(activeMission, reason)}
+                          className="rounded-lg bg-red-500/25 px-2.5 py-1 text-[10.5px] font-medium text-red-100 hover:bg-red-500/40"
+                        >
+                          {reason}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+                )}
               </section>
             )}
 

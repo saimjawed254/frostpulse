@@ -1,9 +1,12 @@
-import { loadAccessToken } from "@/lib/apiClient";
+import { IN_SANDBOX_FRAME, loadAccessToken } from "@/lib/apiClient";
 import { subscribeMockBus } from "@/lib/mockStore";
 import type { WsEnvelope } from "@/types/frostpulse";
 
 const WS_URL = process.env.NEXT_PUBLIC_WS_URL || "";
-const IS_LIVE_API = Boolean(process.env.NEXT_PUBLIC_API_URL) && process.env.NEXT_PUBLIC_USE_MOCK === "false";
+const IS_LIVE_API =
+  Boolean(process.env.NEXT_PUBLIC_API_URL) &&
+  process.env.NEXT_PUBLIC_USE_MOCK === "false" &&
+  !IN_SANDBOX_FRAME;
 const FALLBACK_POLL_MS = IS_LIVE_API ? 15000 : 3500;
 
 export function connectRealtime(
@@ -28,7 +31,7 @@ export function connectRealtime(
   }, FALLBACK_POLL_MS);
 
   const openSocket = () => {
-    if (closed || !(WS_URL.startsWith("wss://") || WS_URL.startsWith("ws://"))) return;
+    if (IN_SANDBOX_FRAME || closed || !(WS_URL.startsWith("wss://") || WS_URL.startsWith("ws://"))) return;
     if (typeof document !== "undefined" && document.visibilityState === "hidden") return;
     try {
       const accessToken = loadAccessToken();

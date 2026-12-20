@@ -90,16 +90,19 @@ export function writeDb(db: MockDatabase) {
 }
 
 export function broadcastMockEvent<T>(event: WsEventType, payload: T) {
-  if (typeof window === "undefined" || typeof BroadcastChannel === "undefined") return;
+  if (typeof window === "undefined") return;
+  const envelope: WsEnvelope<T> = {
+    event,
+    payload,
+    timestamp: new Date().toISOString(),
+  };
   try {
-    const ch = new BroadcastChannel(CHANNEL_NAME);
-    const envelope: WsEnvelope<T> = {
-      event,
-      payload,
-      timestamp: new Date().toISOString(),
-    };
-    ch.postMessage(envelope);
-    ch.close();
+    if (typeof BroadcastChannel !== "undefined") {
+      const ch = new BroadcastChannel(CHANNEL_NAME);
+      ch.postMessage(envelope);
+      ch.close();
+    }
+    window.dispatchEvent(new CustomEvent("frostpulse_mock_local", { detail: envelope }));
   } catch {
     // ignore
   }
@@ -114,6 +117,10 @@ export function subscribeMockBus(onEvent: (msg: WsEnvelope) => void): () => void
       if (ev.data?.event) onEvent(ev.data as WsEnvelope);
     };
   }
+  const onLocal = (ev: Event) => {
+    const detail = (ev as CustomEvent<WsEnvelope>).detail;
+    if (detail?.event) onEvent(detail);
+  };
   const onStorage = (ev: StorageEvent) => {
     if (ev.key === DB_KEY) {
       onEvent({
@@ -123,9 +130,11 @@ export function subscribeMockBus(onEvent: (msg: WsEnvelope) => void): () => void
       });
     }
   };
+  window.addEventListener("frostpulse_mock_local", onLocal);
   window.addEventListener("storage", onStorage);
   return () => {
     ch?.close();
+    window.removeEventListener("frostpulse_mock_local", onLocal);
     window.removeEventListener("storage", onStorage);
   };
 }

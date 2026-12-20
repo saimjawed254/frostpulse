@@ -229,7 +229,7 @@ export function ScrollEntryStatement({ label, beats, theme = "light" }: ScrollEn
                 isDark ? "text-[#e6ebf2]" : "text-[#061224]"
               }`}
             >
-              FrostPulse replaces fragmented helplines with one{" "}
+              Every FrostPulse alert runs on a serverless core combining{" "}
               <span
                 ref={(el) => {
                   triggerRefs.current[0] = el;
@@ -238,7 +238,7 @@ export function ScrollEntryStatement({ label, beats, theme = "light" }: ScrollEn
               >
                 {beats[0].triggerText}
               </span>{" "}
-              before cold hits, connects neighbors through{" "}
+              for instant audio briefs,{" "}
               <span
                 ref={(el) => {
                   triggerRefs.current[1] = el;
@@ -247,7 +247,7 @@ export function ScrollEntryStatement({ label, beats, theme = "light" }: ScrollEn
               >
                 {beats[1].triggerText}
               </span>{" "}
-              within 500 meters, and organizes{" "}
+              across 500 m to 2 km, and{" "}
               <span
                 ref={(el) => {
                   triggerRefs.current[2] = el;
@@ -256,7 +256,7 @@ export function ScrollEntryStatement({ label, beats, theme = "light" }: ScrollEn
               >
                 {beats[2].triggerText}
               </span>{" "}
-              for night shelters and city coordinators.
+              across shelters, wards, and HQ.
             </p>
 
             {/* Lifted Entry Overlays matching Codrops 05 geometry */}

@@ -125,6 +125,20 @@ function priorityHeatStyle(
   return { color: "#0f2947", opacity: 0.12 }; // Mildest baseline -> recedes cleanly into Blueprint Navy
 }
 
+function freeStagePadding(container: HTMLDivElement | null) {
+  const w = container?.clientWidth ?? 1280;
+  const h = container?.clientHeight ?? 800;
+  if (w < 1024) {
+    return { top: 72, bottom: Math.round(h * 0.24), left: 20, right: 20 };
+  }
+  return {
+    top: 86,
+    bottom: Math.round(Math.min(280, h * 0.34)),
+    left: Math.round(Math.min(350, w * 0.25)),
+    right: Math.round(Math.min(370, w * 0.27)),
+  };
+}
+
 export default function PatnaTacticalMap({
   adminUser,
   zones,
@@ -308,7 +322,13 @@ export default function PatnaTacticalMap({
       mapActionsRef.current = {
         zoomIn: () => map.easeTo({ zoom: Math.min(17.5, map.getZoom() + 0.85), duration: 250 }),
         zoomOut: () => map.easeTo({ zoom: Math.max(9.8, map.getZoom() - 0.85), duration: 250 }),
-        reset: () => map.flyTo({ center: [85.138, 25.596], zoom: 11.75, duration: 600 }),
+        reset: () =>
+          map.flyTo({
+            center: [85.138, 25.596],
+            zoom: 11.75,
+            padding: freeStagePadding(containerRef.current),
+            duration: 600,
+          }),
       };
     }
 
@@ -422,9 +442,8 @@ export default function PatnaTacticalMap({
         source: "fp-routes",
         paint: {
           "line-color": ["coalesce", ["get", "color"], "#22c55e"],
-          "line-width": 2.4,
-          "line-dasharray": [2, 1.5],
-          "line-opacity": 0.92,
+          "line-width": 3.2,
+          "line-opacity": 0.95,
         },
       });
 
@@ -477,6 +496,7 @@ export default function PatnaTacticalMap({
     map.flyTo({
       center: [focusCoords.lon, focusCoords.lat],
       zoom: focusCoords.zoom,
+      padding: freeStagePadding(containerRef.current),
       duration: 700,
     });
   }, [focusCoords]);
@@ -719,33 +739,73 @@ export default function PatnaTacticalMap({
     for (const v of volunteers) {
       const inScope = isInJurisdiction({ zoneId: v.zoneId }, adminUser);
       const isDriver = v.unitRole === "RELIEF_DRIVER";
-      const statusLabel = v.activeIncidentId
-        ? "Dispatched"
-        : v.available
-          ? "Standby"
-          : "Busy";
+      const assignedInc = incidents.find(
+        (inc) =>
+          inc.status !== "RESOLVED" &&
+          inc.status !== "DECLINED" &&
+          (inc.incidentId === v.activeIncidentId || inc.assignedVolunteer?.userId === v.userId)
+      );
+      const isEnRoute = Boolean(assignedInc);
+      const statusLabel = assignedInc
+        ? `En Route → ${assignedInc.reporterName}`
+        : v.activeIncidentId
+          ? "Dispatched"
+          : v.available
+            ? "Standby"
+            : "Busy";
       const el = document.createElement("div");
+      el.className = isEnRoute && inScope ? "cursor-pointer" : "";
       el.style.pointerEvents = inScope ? "auto" : "none";
       el.style.opacity = inScope ? "1" : "0.14";
+      if (isEnRoute && inScope && assignedInc) {
+        el.onclick = (ev) => {
+          ev.stopPropagation();
+          onSelectIncident(assignedInc);
+        };
+      }
       el.onmouseenter = (ev) =>
         inScope &&
         showHover(ev, {
-          tag: isDriver ? "Relief Driver" : "Volunteer",
+          tag: isEnRoute ? "En Route to Victim" : isDriver ? "Relief Driver" : "Volunteer",
           title: v.name,
           meta: `${statusLabel}${v.vehicle ? ` · ${v.vehicle}` : ""}`,
-          bgGradient: isDriver
-            ? "linear-gradient(135deg, rgba(154, 52, 18, 0.86), rgba(30, 14, 8, 0.92))"
-            : "linear-gradient(135deg, rgba(134, 25, 143, 0.86), rgba(28, 8, 32, 0.92))",
-          glowShadow: isDriver
-            ? "0 10px 26px rgba(249, 115, 22, 0.28)"
-            : "0 10px 26px rgba(217, 70, 239, 0.28)",
+          bgGradient: isEnRoute
+            ? "linear-gradient(135deg, rgba(6, 95, 70, 0.92), rgba(6, 24, 32, 0.94))"
+            : isDriver
+              ? "linear-gradient(135deg, rgba(154, 52, 18, 0.86), rgba(30, 14, 8, 0.92))"
+              : "linear-gradient(135deg, rgba(134, 25, 143, 0.86), rgba(28, 8, 32, 0.92))",
+          glowShadow: isEnRoute
+            ? "0 10px 26px rgba(52, 211, 153, 0.36)"
+            : isDriver
+              ? "0 10px 26px rgba(249, 115, 22, 0.28)"
+              : "0 10px 26px rgba(217, 70, 239, 0.28)",
         });
       el.onmouseleave = () => setHoverTip(null);
 
-      if (isDriver) {
-        el.innerHTML = lowPolyVanSvg(inScope, !v.available);
+      const iconHtml = isDriver ? lowPolyVanSvg(inScope, !v.available || isEnRoute) : lowPolyVolunteerSvg(inScope);
+      if (isEnRoute && inScope && assignedInc) {
+        const wrapper = document.createElement("div");
+        wrapper.className = "relative flex flex-col items-center";
+
+        const beacon = document.createElement("div");
+        beacon.className = "relative flex items-center justify-center";
+        beacon.innerHTML = `<span class="absolute h-9 w-9 animate-ping rounded-full bg-emerald-400/50"></span><span class="absolute h-7 w-7 rounded-full border border-emerald-300/80 bg-emerald-500/20"></span><span class="relative">${iconHtml}</span>`;
+
+        const pill = document.createElement("div");
+        pill.className =
+          "mt-1 flex items-center gap-1 whitespace-nowrap rounded-full border border-emerald-400/45 bg-[#061824]/92 px-2 py-0.5 text-[9.5px] font-medium text-emerald-100 shadow-[0_6px_16px_rgba(2,8,18,0.65)] backdrop-blur-sm";
+        const dot = document.createElement("span");
+        dot.className = "h-1.5 w-1.5 shrink-0 rounded-full bg-emerald-400";
+        const text = document.createElement("span");
+        const volShort = v.name.split(" ")[0];
+        const victimShort = assignedInc.reporterName.split(" (")[0];
+        text.textContent = `${volShort} → ${victimShort}`;
+        pill.append(dot, text);
+
+        wrapper.append(beacon, pill);
+        el.appendChild(wrapper);
       } else {
-        el.innerHTML = lowPolyVolunteerSvg(inScope);
+        el.innerHTML = iconHtml;
       }
       addMarker(v.lon, v.lat, el);
     }

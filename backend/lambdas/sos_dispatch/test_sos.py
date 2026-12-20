@@ -448,6 +448,30 @@ class SosDispatchTest(unittest.TestCase):
         noop = escalation.task_handler({"action": "escalate_2km", "incidentId": "inc_med_123"})
         self.assertFalse(noop["escalated"])
 
+    def test_assigned_responder_can_request_backup_while_unassigned_member_is_blocked(self):
+        _, created = self._call(_api_event("POST /sos", user_id="usr_ramesh", body={
+            "lat": 25.59293, "lon": 85.16727, "symptomNotes": "Severe chest pain",
+        }))
+        inc_id = created["incident"]["incidentId"]
+
+        st_accept, _ = self._call(_api_event("PATCH /incidents/{id}/assign", user_id="usr_aarav",
+                                             path_params={"id": inc_id}, body={"volunteerId": "usr_aarav"}))
+        self.assertEqual(st_accept, 200)
+
+        # Reporter or random non-assigned member cannot escalate backup via this route
+        st_other, _ = self._call(_api_event("POST /incidents/{id}/request-backup", user_id="usr_ramesh",
+                                            path_params={"id": inc_id}, body={"reason": "Need help"}))
+        self.assertEqual(st_other, 403)
+
+        # Assigned responder can request serious backup
+        st_req, req_body = self._call(_api_event("POST /incidents/{id}/request-backup", user_id="usr_aarav",
+                                                 path_params={"id": inc_id},
+                                                 body={"reason": "Need ambulance / severe condition"}))
+        self.assertEqual(st_req, 200)
+        self.assertTrue(req_body["incident"]["hqBackupRequested"])
+        self.assertEqual(req_body["incident"]["timeline"][-1]["event"], "HQ_BACKUP_REQUESTED")
+        self.assertIn("Aarav Sharma", req_body["incident"]["timeline"][-1]["detail"])
+
 
 if __name__ == "__main__":
     unittest.main()

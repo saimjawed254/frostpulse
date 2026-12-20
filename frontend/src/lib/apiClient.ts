@@ -40,8 +40,23 @@ import type {
   Zone,
 } from "@/types/frostpulse";
 
+export const IN_SANDBOX_FRAME =
+  typeof window !== "undefined" &&
+  window.parent !== window &&
+  window.name.startsWith("frostpulse-demo-") &&
+  (() => {
+    try {
+      return (
+        window.parent.location.origin === window.location.origin &&
+        window.parent.location.pathname.startsWith("/sandbox")
+      );
+    } catch {
+      return false;
+    }
+  })();
+
 const API_BASE = (process.env.NEXT_PUBLIC_API_URL || "").replace(/\/$/, "");
-const DEFAULT_MOCK = process.env.NEXT_PUBLIC_USE_MOCK !== "false" || !API_BASE;
+const DEFAULT_MOCK = process.env.NEXT_PUBLIC_USE_MOCK !== "false" || !API_BASE || IN_SANDBOX_FRAME;
 const WEATHER_LIVE = !DEFAULT_MOCK && process.env.NEXT_PUBLIC_ENABLE_WEATHER === "true";
 const SOS_LIVE = !DEFAULT_MOCK && process.env.NEXT_PUBLIC_ENABLE_SOS_DISPATCH === "true";
 
@@ -60,7 +75,8 @@ export const LIVE_ENDPOINTS = {
   reports: SOS_LIVE,
 };
 
-export const DEMO_AUTH = DEFAULT_MOCK && process.env.NEXT_PUBLIC_ENABLE_JUDGE_DEMO !== "false";
+export const DEMO_AUTH =
+  IN_SANDBOX_FRAME || (DEFAULT_MOCK && process.env.NEXT_PUBLIC_ENABLE_JUDGE_DEMO !== "false");
 
 // Same-origin sandbox frames share a tab's sessionStorage. Each mock frame has its own key space.
 function frameKey(key: string) {

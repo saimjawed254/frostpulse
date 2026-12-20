@@ -169,8 +169,8 @@ export function HomeHero({ demoAuth }: { demoAuth: boolean }) {
                   </span>
                 </div>
                 <div className="fp-glass -ml-4 flex h-7 items-center gap-1.5 rounded-full pr-4 pl-6 text-[11px] font-normal text-[#c7d7ea]">
-                  <span>Sample responder count</span>
-                  <span className="font-medium text-[#e6ebf2]">323</span>
+                  <span>Patna Live Grid</span>
+                  <span className="font-medium text-[#e6ebf2]">74 Units</span>
                 </div>
               </div>
             </div>
@@ -212,13 +212,13 @@ export function HomeHero({ demoAuth }: { demoAuth: boolean }) {
                     <circle cx="80" cy="36" r="2" fill="#fbbf24" />
                   </svg>
                   <p className="text-[13px] leading-snug font-normal text-white/95">
-                    Tracks six-hour temperature drops and low visibility.
+                    Monitors 35 city grid points for sudden cold drops and dense fog.
                   </p>
                 </div>
 
                 <div className="flex items-center justify-between text-[11px] text-white/60">
-                  <span>15-min citywide grid</span>
-                  <span className="font-mono text-sky-200/85">ΔT ≥ 10°C</span>
+                  <span>EventBridge 15m Poll</span>
+                  <span className="font-mono text-sky-200/85">35 GRID PTS</span>
                 </div>
               </a>
 
@@ -246,16 +246,16 @@ export function HomeHero({ demoAuth }: { demoAuth: boolean }) {
 
                 <div className="space-y-1.5 pt-2">
                   <p className="fp-heading-font text-[18px] leading-tight font-medium text-white">
-                    Spoken Voice SOS
+                    AI Voice Triage
                   </p>
                   <p className="text-[12px] leading-relaxed font-normal text-white/80">
-                    Nearby responders get an in-app SOS alert, spoken brief, and incident location.
+                    Bedrock scores urgency while Polly briefs nearby responders in English and Hindi.
                   </p>
                 </div>
 
                 <div className="fp-subcard flex items-center justify-between rounded-xl px-3 py-2 text-[11px]">
-                  <span className="text-white/75">Triage Call</span>
-                  <span className="font-mono text-sky-200">0–500m → 2km</span>
+                  <span className="text-white/75">Bedrock + Polly</span>
+                  <span className="font-mono text-sky-200">EN / HI BRIEF</span>
                 </div>
               </a>
 
@@ -275,11 +275,11 @@ export function HomeHero({ demoAuth }: { demoAuth: boolean }) {
 
                 <div className="space-y-2 pt-2">
                   <p className="text-[12px] leading-relaxed font-normal text-white/80">
-                    SOS starts within 500 m and can expand to 2 km when no one responds.
+                    Step Functions rings verified responders within 500 m, expanding to 2 km if unanswered.
                   </p>
                   <div className="fp-subcard flex items-center justify-between rounded-xl px-3 py-1.5 text-[10px] text-white/70">
-                    <span>Escalation radius</span>
-                    <span className="font-mono text-sky-200">2 km</span>
+                    <span>Step Functions Escalation</span>
+                    <span className="font-mono text-sky-200">500m → 2km</span>
                   </div>
                 </div>
               </a>

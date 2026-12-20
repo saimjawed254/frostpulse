@@ -7,33 +7,33 @@ import { InkSeamBridge } from "./InkSeamBridge";
 
 const JOURNEY_BEATS: [BackdropBeat, BackdropBeat, BackdropBeat] = [
   {
-    id: "screening",
-    term: "weather alerts and check-ins",
-    figure: "MONITOR",
-    label: "Preventive Trigger",
-    caption: "Ward weather checks remind seniors early without battery drain or constant GPS polling.",
+    id: "resident",
+    term: "residents and high-risk seniors",
+    figure: "/app",
+    label: "1-Tap Shield & SOS",
+    caption: "Receive 15-minute cold check-ins, slide to send SOS with post-call symptoms, or locate open nearby shelters.",
   },
   {
-    id: "neighbor-calls",
-    term: "local SOS and spoken triage",
-    figure: "RESPOND",
-    label: "Spoken Triage",
-    caption: "Nearby volunteers receive an in-app alert with a spoken response brief.",
+    id: "responder",
+    term: "nearby community responders",
+    figure: "0–500M",
+    label: "Opt-In Peer Rescue",
+    caption: "Toggle Responder Mode in the same app to hear incoming spoken briefs and follow live route lines to emergency callers.",
   },
   {
-    id: "shelter-handoffs",
-    term: "ward dispatch and shelter handoffs",
-    figure: "HAND OFF",
-    label: "Coordinated Relief",
-    caption: "Ward teams assign relief vans, and Camp desks confirm bed and blanket handoffs.",
+    id: "ward-camp",
+    term: "ward drivers and shelter camps",
+    figure: "WARD → CAMP",
+    label: "Outreach & Bed Privacy",
+    caption: "Bystander unhoused pins route strictly to Ward and Shelter desks—never random peers—to dispatch relief vans and beds.",
   },
 ];
 
 const JOURNEY_SENTENCE: BackdropSentence = {
-  prefix: "Follow an incident from",
-  between01: "through",
-  between12: "to",
-  suffix: "in the citizen app and Admin Command Center.",
+  prefix: "One platform connects",
+  between01: "with",
+  between12: "and dispatches",
+  suffix: "alongside live shelter inventory.",
 };
 
 const CURTAIN_STAGES: CurtainFlowStage[] = [
@@ -98,11 +98,11 @@ export function HomeJourneyAndCitySection() {
       {/* 04 / LIVE OPERATIONS: Obsidian #030812 Ground + Single-Stop Slow Scan Image on Right */}
       <section id="city-sandbox" className="relative bg-[#030812] text-white">
         <ScrollSlowScanStatement
-          sectionLabel="04 · Live City Operations Map"
+          sectionLabel="04 · Live City Command Map"
           imageSrc="/images/hero-isometric-grid.jpg"
-          imageAlt="FrostPulse Command Center isometric multi-panel triage and thermal drop thread dispatch views"
-          captionTitle="Live Command Views (/admin)"
-          captionText="Citywide micro-zone thermal grid, spoken 500m triage guidance, and live shelter capacities in real time."
+          imageAlt="FrostPulse Command Center live Patna thermal map, triage queue, and shelter dispatch views"
+          captionTitle="Tactical Command Center · /admin"
+          captionText="Organic municipal boundaries, live WebSocket emergency queues, shelter bed/blanket counts, and animated relief van routes."
           ctaHref="/admin"
           ctaLabel="Open Interactive Command Map"
         />

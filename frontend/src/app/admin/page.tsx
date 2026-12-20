@@ -1400,6 +1400,24 @@ export default function AdminCommandCenterPage() {
                               <p className="mt-0.5 pl-6 text-[10.5px] font-light text-white/50">
                                 {inc.zoneName} · {inc.type}
                               </p>
+                              {inc.hqBackupRequested && (
+                                <p className="mt-0.5 flex items-center gap-1.5 pl-6 text-[10px] font-medium text-amber-300">
+                                  <span className="h-1.5 w-1.5 shrink-0 animate-pulse rounded-full bg-amber-400" />
+                                  <span className="truncate">
+                                    Backup needed ·{" "}
+                                    {inc.timeline.filter((entry) => entry.event === "HQ_BACKUP_REQUESTED").at(-1)?.detail ||
+                                      "Urgent support requested"}
+                                  </span>
+                                </p>
+                              )}
+                              {inc.assignedVolunteer && (
+                                <p className="mt-0.5 flex items-center gap-1.5 pl-6 text-[10px] font-normal text-emerald-300">
+                                  <span className="h-1.5 w-1.5 shrink-0 rounded-full bg-emerald-400" />
+                                  <span className="truncate">
+                                    En route · {inc.assignedVolunteer.name}
+                                  </span>
+                                </p>
+                              )}
 
                               {isSel && inScope && (
                                 <div className="mt-2.5 space-y-2 pl-2">
