@@ -34,7 +34,8 @@ try {
   Invoke-WebRequest -UseBasicParsing -Uri "$ApiUrl/incidents" -Method Get -TimeoutSec 15 | Out-Null
 } catch {
   $code = [int]$_.Exception.Response.StatusCode
-  if ($code -eq 401) { $authRejected = $true }
+  if ($code -ne 401) { throw }
+  $authRejected = $true
   Write-Host ("   OK unauthenticated GET /incidents -> HTTP " + $code) -ForegroundColor Green
 }
 if (-not $authRejected) {
@@ -43,7 +44,10 @@ if (-not $authRejected) {
 
 Write-Host "5. Verifying CORS header for $Origin..." -ForegroundColor Cyan
 $corsResp = Invoke-WebRequest -UseBasicParsing -Uri "$ApiUrl/health" -Headers @{ Origin = $Origin } -Method Get -TimeoutSec 15
-$acao = $corsResp.Headers["Access-Control-Allow-Origin"]
+$acao = @($corsResp.Headers["Access-Control-Allow-Origin"])
+if ($acao.Count -ne 1 -or $acao[0] -cne $Origin) {
+  throw "Expected Access-Control-Allow-Origin '$Origin' on GET /health. Received '$($acao -join ', ')'."
+}
 Write-Host ("   OK Access-Control-Allow-Origin=" + $acao) -ForegroundColor Green
 
 Write-Host "`nAll live AWS smoke checks passed!" -ForegroundColor Green

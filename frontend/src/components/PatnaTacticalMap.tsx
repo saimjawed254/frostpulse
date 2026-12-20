@@ -1,6 +1,6 @@
 "use client";
 
-import { MAP_STYLE_URL, attachOfflineMapOnStyleError } from "@/lib/mapStyle";
+import { attachOfflineMapOnStyleError, createInteractiveMap, MAP_STYLE_URL, mapPixelRatio } from "@/lib/mapStyle";
 import { routeFeatures, type ActiveRouteTrack } from "@/lib/simRoutes";
 import { useEffect, useRef, useState, type MutableRefObject } from "react";
 import maplibregl from "maplibre-gl";
@@ -141,6 +141,7 @@ export default function PatnaTacticalMap({
   onSelectIncident,
   onSelectZone,
 }: PatnaTacticalMapProps) {
+  const [mapUnavailable, setMapUnavailable] = useState(false);
   const containerRef = useRef<HTMLDivElement | null>(null);
   const mapRef = useRef<maplibregl.Map | null>(null);
   const markersRef = useRef<maplibregl.Marker[]>([]);
@@ -277,9 +278,9 @@ export default function PatnaTacticalMap({
   };
 
   useEffect(() => {
-    if (!containerRef.current || mapRef.current) return;
+    if (mapUnavailable || !containerRef.current || mapRef.current) return;
 
-    const map = new maplibregl.Map({
+    const map = createInteractiveMap({
       container: containerRef.current,
       style: MAP_STYLE_URL,
       center: [85.138, 25.596],
@@ -288,12 +289,20 @@ export default function PatnaTacticalMap({
       maxZoom: 17.5,
       pitch: 0,
       bearing: 0,
-      pixelRatio: Math.min(2, window.devicePixelRatio || 1),
+      pixelRatio: mapPixelRatio(),
       dragRotate: false,
       pitchWithRotate: false,
       touchPitch: false,
       attributionControl: false,
     });
+    if (!map) {
+      setMapUnavailable(true);
+      return;
+    }
+
+    const canvas = map.getCanvas();
+    const handleContextLost = () => setMapUnavailable(true);
+    canvas.addEventListener("webglcontextlost", handleContextLost);
 
     if (mapActionsRef) {
       mapActionsRef.current = {
@@ -326,6 +335,8 @@ export default function PatnaTacticalMap({
       const maskGeo = (await maskRes.json()) as GeoFeatureCollection;
       const zonesGeo = (await zonesRes.json()) as GeoFeatureCollection;
       const subZonesGeo = (await subZonesRes.json()) as GeoFeatureCollection;
+
+      if (mapRef.current !== map) return;
 
       baseGeoRef.current = { zones: zonesGeo, subZones: subZonesGeo };
 
@@ -450,13 +461,15 @@ export default function PatnaTacticalMap({
 
     mapRef.current = map;
     return () => {
+      canvas.removeEventListener("webglcontextlost", handleContextLost);
       markersRef.current.forEach((m) => m.remove());
       markersRef.current = [];
       map.remove();
       mapRef.current = null;
+      if (mapActionsRef) mapActionsRef.current = null;
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, []);
+  }, [mapUnavailable]);
 
   useEffect(() => {
     const map = mapRef.current;
@@ -811,7 +824,11 @@ export default function PatnaTacticalMap({
         hoverCardRef.current.style.transform = `translate3d(${left}px, ${top}px, 0)`;
       }}
     >
-      <div ref={containerRef} className="h-full w-full" />
+      {mapUnavailable ? (
+        <div role="status" className="grid h-full place-content-center p-5 text-center text-sm text-slate-300">
+          Interactive map unavailable. The command controls are still available.
+        </div>
+      ) : <div ref={containerRef} className="h-full w-full" />}
 
       {/* Slim gradient-morphism cursor-anchored hover card updated via GPU transform (0 React renders per move) */}
       {hoverTip && typeof window !== "undefined" && (

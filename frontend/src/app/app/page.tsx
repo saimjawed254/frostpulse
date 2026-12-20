@@ -178,21 +178,7 @@ export default function UnifiedMemberAppPage() {
       const personalInc = activeInc.filter((item) => item.reporterId === user.userId ||
         item.assignedVolunteer?.userId === user.userId);
       setRoutes((prev) =>
-        syncLiveRouteTracks(
-          prev,
-          personalInc,
-          [{ userId: user.userId, lat: user.lat, lon: user.lon }],
-          s,
-          (incidentId, actorId, waypoints, totalDistanceM) => {
-            setRoutes((current) =>
-              current.map((track) =>
-                track.incidentId === incidentId && track.actorId === actorId
-                  ? { ...track, waypoints, totalDistanceM, etaSeconds: Math.max(12, Math.ceil(totalDistanceM / 14)) }
-                  : track
-              )
-            );
-          }
-        )
+        syncLiveRouteTracks(prev, personalInc, [{ userId: user.userId, lat: user.lat, lon: user.lon }], s)
       );
       const ownSos = activeInc.find((item) => item.type === "SOS" && item.reporterId === user.userId &&
         item.status !== "RESOLVED" && item.status !== "DECLINED");
@@ -796,7 +782,7 @@ export default function UnifiedMemberAppPage() {
                 <button className="rounded bg-amber-800 px-2 py-1" disabled={checkinBusy} onClick={() => respondToCheckin("NEED_RUNNER")}>Need meds or blanket</button>
               </div>
             </>}
-            {ownRoute && <p className="mt-1 text-sky-200">{routeProgressLabel(ownRoute)}</p>}
+            {ownRoute && <p className="mt-1 text-sky-200">{routeProgressLabel(ownRoute, !DEMO_AUTH)}</p>}
           </aside>
         )}
         {/* WHISPER-LIGHT MAP VIGNETTE */}
@@ -1415,8 +1401,10 @@ export default function UnifiedMemberAppPage() {
                             <div className="mt-1 flex items-center gap-1.5 text-xs text-emerald-200">
                               <CheckCircle2 className="h-3.5 w-3.5 shrink-0" />
                               <span className="truncate">
-                                {activeSos.assignedVolunteer.name} en route (
-                                {activeSos.assignedVolunteer.etaMin ?? 2}m ETA)
+                                {activeSos.assignedVolunteer.name} en route
+                                {activeSos.assignedVolunteer.etaMin != null && (
+                                  <> · {activeSos.assignedVolunteer.etaMin} min estimated</>
+                                )}
                               </span>
                             </div>
                           ) : (

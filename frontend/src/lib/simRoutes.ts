@@ -52,10 +52,10 @@ export function gridRoute(stops: RoutePoint[]): RoutePoint[] {
   });
 }
 
-export function routeProgressLabel(route: ActiveRouteTrack) {
-  if (route.progress >= 1) return "Arrived";
+export function routeProgressLabel(route: ActiveRouteTrack, estimated = false) {
+  if (route.progress >= 1) return estimated ? "Estimated route complete" : "Arrived";
   const remaining = Math.round(route.totalDistanceM * (1 - route.progress));
-  return `${Math.round(route.progress * 100)}% · ${remaining} m left · ${route.etaSeconds}s ETA`;
+  return `${estimated ? "Estimated · " : ""}${Math.round(route.progress * 100)}% · ${remaining} m left · ${route.etaSeconds}s ETA`;
 }
 
 function approxDistanceM(points: RoutePoint[]): number {
@@ -88,8 +88,7 @@ export function syncLiveRouteTracks(
   previous: ActiveRouteTrack[],
   incidents: RouteIncidentLike[],
   volunteers: Array<RouteCoordItem & { userId: string }>,
-  shelters: Array<RouteCoordItem & { shelterId: string }>,
-  onRoadUpgrade?: (incidentId: string, actorId: string, waypoints: RoutePoint[], totalDistanceM: number) => void
+  shelters: Array<RouteCoordItem & { shelterId: string }>
 ): ActiveRouteTrack[] {
   const prevMap = new Map(previous.map((item) => [`${item.incidentId}:${item.actorId}`, item]));
   const now = Date.now();
@@ -104,7 +103,9 @@ export function syncLiveRouteTracks(
       continue;
     }
     const vol = volunteers.find((v) => v.userId === actorId);
-    const start: RoutePoint = vol ? [vol.lon, vol.lat] : [inc.lon - 0.004, inc.lat - 0.003];
+    // Live routes use only known coordinates and stay inside the browser.
+    if (!vol) continue;
+    const start: RoutePoint = [vol.lon, vol.lat];
     const target: RoutePoint = [inc.lon, inc.lat];
     const shelter = inc.targetShelterId ? shelters.find((s) => s.shelterId === inc.targetShelterId) : undefined;
     const stops: RoutePoint[] =
@@ -127,11 +128,6 @@ export function syncLiveRouteTracks(
       startedAt: now - initialProgress * durationSec * 1000,
     };
     next.push(track);
-    if (typeof window !== "undefined" && onRoadUpgrade) {
-      void getSimulatedRoadRoute(stops).then((road) => {
-        if (road) onRoadUpgrade(inc.incidentId, actorId, road.waypoints, road.totalDistanceM);
-      });
-    }
   }
   return next;
 }

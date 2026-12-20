@@ -445,7 +445,7 @@ export const api = {
         });
         return res.incident;
       }
-      return mockAssignIncident(incidentId, payload);
+      return mockAssignIncident(incidentId, payload, DEMO_AUTH);
     },
 
     async updateStatus(
