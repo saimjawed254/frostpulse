@@ -1,0 +1,6 @@
+test-ui/
+**/__pycache__/
+**/test_*.py
+**/README.md
+*.pyc
+.pytest_cache/

@@ -250,7 +250,7 @@ export default function HierarchyGraph({
             textAnchor="middle"
             className="fill-amber-300 font-mono text-[10px] font-bold tracking-widest"
           >
-            NCT DELHI HQ
+            PATNA CITY HQ
           </text>
           <text
             x={hqX}

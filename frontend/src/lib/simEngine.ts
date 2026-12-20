@@ -1,8 +1,8 @@
 import { DEMO_CAMP, DEMO_ZONE, type DemoRole } from "@/lib/demoRoles";
-import { MOCK_VOLUNTEERS, makeMockJudgeUser } from "@/lib/mockData";
+import { MOCK_INCIDENTS, MOCK_VOLUNTEERS, makeMockJudgeUser } from "@/lib/mockData";
 import {
   broadcastMockEvent, haversineM, mockAssignIncident, mockCreateSos, mockEscalateIncident,
-  mockNotifyTrustedContact, readDb, writeDb,
+  mockNotifyTrustedContact, mockTriggerColdSnap, readDb, writeDb,
 } from "@/lib/mockStore";
 import { routePosition } from "@/lib/simRoutes";
 
@@ -13,6 +13,16 @@ interface Presence {
   role: DemoRole | null;
   expiresAt: number;
 }
+
+const STAGGERED_INCIDENTS: Array<{ stage: number; atMs: number; incidentId: string }> = [
+  { stage: 2, atMs: 7000, incidentId: "inc_501" },
+  { stage: 3, atMs: 12000, incidentId: "inc_502" },
+  { stage: 4, atMs: 17000, incidentId: "inc_503" },
+  { stage: 5, atMs: 24000, incidentId: "inc_505" },
+  { stage: 6, atMs: 31000, incidentId: "inc_506" },
+  { stage: 7, atMs: 38000, incidentId: "inc_507" },
+  { stage: 8, atMs: 45000, incidentId: "inc_508" },
+];
 
 function presentRoles(now: number): Set<DemoRole> {
   const roles = new Set<DemoRole>();
@@ -30,6 +40,7 @@ function advanceWorld() {
   const now = Date.now();
   const roles = presentRoles(now);
   const { simState } = world;
+  const elapsedMs = (now - simState.startedAt) * simState.speed;
   let changed = false;
   for (const route of world.activeRoutes) {
     if (route.progress >= 1) continue;
@@ -71,6 +82,26 @@ function advanceWorld() {
     }
     changed = true;
   }
+
+  let currentStage = simState.stage ?? 0;
+  // Stage 1 (T+3s): Sudden cold-snap drop in Kankarbagh + senior wellness check-in
+  if (currentStage < 1 && elapsedMs >= 3000) {
+    simState.stage = 1;
+    currentStage = 1;
+    writeDb(world);
+    const kankarbagh = world.zones.find((z) => z.zoneId === DEMO_ZONE);
+    if (kankarbagh && !kankarbagh.isSimulated) {
+      mockTriggerColdSnap({
+        zoneId: DEMO_ZONE,
+        tempDropC: 11.4,
+        newTempC: 6.4,
+        visibilityM: 95,
+        triggerSeniorCheckins: true,
+      });
+    }
+    changed = false;
+  }
+
   const offerStandalone = roles.has("volunteer") && !roles.has("citizen") &&
     !simState.responderPrompted && now - simState.startedAt >= 3500;
   const hasDemoSos = world.incidents.some((item) => item.type === "SOS" && fresh(item.createdAt));
@@ -88,6 +119,38 @@ function advanceWorld() {
       userId: citizen.userId, reporterName: citizen.name, lat: citizen.lat, lon: citizen.lon,
       lang: "en", symptomNotes: "Severe shivering during a cold snap", demoFastMode: true,
     });
+  }
+
+  // Staggered time-paced scenario triggers (T+7s .. T+45s scaled by simState.speed)
+  for (const step of STAGGERED_INCIDENTS) {
+    if (currentStage >= step.stage || elapsedMs < step.atMs) continue;
+    const latest = readDb();
+    latest.simState.stage = step.stage;
+    currentStage = step.stage;
+    const tpl = MOCK_INCIDENTS.find((item) => item.incidentId === step.incidentId);
+    const skipDuplicateSos =
+      step.incidentId === "inc_501" &&
+      (roles.has("citizen") || latest.incidents.some((i) => i.type === "SOS" && fresh(i.createdAt)));
+    if (tpl && !skipDuplicateSos && !latest.incidents.some((i) => i.incidentId === tpl.incidentId)) {
+      const nowIso = new Date(now).toISOString();
+      const spawned = structuredClone(tpl);
+      spawned.createdAt = nowIso;
+      spawned.assignedVolunteer = null;
+      if (spawned.status === "DISPATCHED" || spawned.status === "EN_ROUTE") {
+        spawned.status = "OPEN";
+      }
+      spawned.timeline = spawned.timeline.slice(0, 1).map((entry) => ({ ...entry, at: nowIso }));
+      latest.incidents = [spawned, ...latest.incidents];
+      latest.zones = latest.zones.map((z) =>
+        z.zoneId === spawned.zoneId ? { ...z, activeIncidentCount: z.activeIncidentCount + 1 } : z
+      );
+      writeDb(latest);
+      broadcastMockEvent("SOS_CREATED", spawned);
+      if (spawned.status === "RINGING_500M") broadcastMockEvent("VOICE_CALL_INCOMING", spawned);
+      else if (spawned.status === "ESCALATED_2KM") broadcastMockEvent("ESCALATION_2KM", spawned);
+    } else {
+      writeDb(latest);
+    }
   }
 
   for (const incident of world.incidents) {
