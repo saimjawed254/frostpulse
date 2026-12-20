@@ -78,6 +78,10 @@ class WebsocketAlertsTest(unittest.TestCase):
         self.env.start()
         self.addCleanup(self.env.stop)
 
+        self.identity = MagicMock()
+        identity_patch = patch.object(handler, "cognito", return_value=self.identity)
+        identity_patch.start()
+        self.addCleanup(identity_patch.stop)
         self.p_table = patch.object(store, "table", return_value=self.conns)
         self.p_profile_h = patch.object(handler, "get_profile", side_effect=lambda uid: USERS.get(uid))
         self.p_profile_n = patch.object(notifications, "get_profile", side_effect=lambda uid: USERS.get(uid))
@@ -86,11 +90,35 @@ class WebsocketAlertsTest(unittest.TestCase):
             self.addCleanup(p.stop)
 
     def _connect(self, conn_id: str, user_id: str, query_extra: dict | None = None):
-        query = {"userId": user_id, **(query_extra or {})}
+        query = {"userId": user_id, "accessToken": "test-session", **(query_extra or {})}
+        if query["accessToken"] is None:
+            del query["accessToken"]
+        self.identity.get_user.return_value = {"UserAttributes": [
+            {"Name": "sub", "Value": user_id},
+            {"Name": "email_verified", "Value": "true"},
+        ]}
         return handler.handler({
             "requestContext": {"routeKey": "$connect", "connectionId": conn_id},
             "queryStringParameters": query,
         })
+
+    def test_missing_token_rejected_before_profile_lookup(self):
+        with patch.object(handler, "get_profile") as profile:
+            for token in (None, "", "   "):
+                with self.subTest(token=token):
+                    response = self._connect("no-session", "usr_aarav", {"accessToken": token})
+                    self.assertEqual(response["statusCode"], 401)
+            self.identity.get_user.assert_not_called()
+            profile.assert_not_called()
+            self.assertFalse(self.conns.rows)
+
+    def test_unverified_email_rejected(self):
+        self.identity.get_user.side_effect = lambda **kwargs: {"UserAttributes": [
+            {"Name": "sub", "Value": "usr_aarav"},
+            {"Name": "email_verified", "Value": "false"},
+        ]}
+        self.assertEqual(self._connect("unverified", "usr_aarav")["statusCode"], 401)
+        self.assertFalse(self.conns.rows)
 
     def test_connect_disconnect_ping_and_token_validation(self):
         bad_missing = handler.handler({"requestContext": {"routeKey": "$connect", "connectionId": "c0"}, "queryStringParameters": {}})
@@ -105,7 +133,7 @@ class WebsocketAlertsTest(unittest.TestCase):
         self.assertEqual(self.conns.rows["c1"]["role"], "member")
         self.assertEqual(self.conns.rows["c1"]["zoneId"], ZONE_ID)
 
-        # Optional accessToken validation
+        # Reject a valid token belonging to another user.
         cog = MagicMock()
         cog.get_user.return_value = {"UserAttributes": [{"Name": "sub", "Value": "other_sub"}, {"Name": "email_verified", "Value": "true"}]}
         with patch.object(handler, "cognito", return_value=cog):
