@@ -152,7 +152,7 @@ export default function PatnaTacticalMap({
   } | null>(null);
 
   const [mapReady, setMapReady] = useState(false);
-  const [zoomLevel, setZoomLevel] = useState<number>(11.3);
+  const [zoomLevel, setZoomLevel] = useState<number>(11.75);
   const [hoverTip, setHoverTip] = useState<HoverTip | null>(null);
 
   const detailTier = zoomLevel >= 13.0 ? 3 : zoomLevel >= 11.4 ? 2 : 1;
@@ -282,8 +282,8 @@ export default function PatnaTacticalMap({
     const map = new maplibregl.Map({
       container: containerRef.current,
       style: MAP_STYLE_URL,
-      center: [85.145, 25.61],
-      zoom: 12.1,
+      center: [85.138, 25.596],
+      zoom: 11.75,
       minZoom: 9.8,
       maxZoom: 17.5,
       pitch: 0,
@@ -299,7 +299,7 @@ export default function PatnaTacticalMap({
       mapActionsRef.current = {
         zoomIn: () => map.easeTo({ zoom: Math.min(17.5, map.getZoom() + 0.85), duration: 250 }),
         zoomOut: () => map.easeTo({ zoom: Math.max(9.8, map.getZoom() - 0.85), duration: 250 }),
-        reset: () => map.flyTo({ center: [85.145, 25.61], zoom: 12.1, duration: 600 }),
+        reset: () => map.flyTo({ center: [85.138, 25.596], zoom: 11.75, duration: 600 }),
       };
     }
 

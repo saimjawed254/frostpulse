@@ -58,6 +58,98 @@ export function routeProgressLabel(route: ActiveRouteTrack) {
   return `${Math.round(route.progress * 100)}% · ${remaining} m left · ${route.etaSeconds}s ETA`;
 }
 
+function approxDistanceM(points: RoutePoint[]): number {
+  let total = 0;
+  for (let i = 1; i < points.length; i++) {
+    const [lon1, lat1] = points[i - 1];
+    const [lon2, lat2] = points[i];
+    total += Math.hypot((lon2 - lon1) * 100500, (lat2 - lat1) * 111320);
+  }
+  return Math.max(120, Math.round(total));
+}
+
+export interface RouteIncidentLike {
+  incidentId: string;
+  type: string;
+  status: string;
+  lat: number;
+  lon: number;
+  assignedVolunteer?: { userId: string } | null;
+  targetShelterId?: string | null;
+  timeline?: Array<{ at: string; event: string }>;
+}
+
+export interface RouteCoordItem {
+  lat: number;
+  lon: number;
+}
+
+export function syncLiveRouteTracks(
+  previous: ActiveRouteTrack[],
+  incidents: RouteIncidentLike[],
+  volunteers: Array<RouteCoordItem & { userId: string }>,
+  shelters: Array<RouteCoordItem & { shelterId: string }>,
+  onRoadUpgrade?: (incidentId: string, actorId: string, waypoints: RoutePoint[], totalDistanceM: number) => void
+): ActiveRouteTrack[] {
+  const prevMap = new Map(previous.map((item) => [`${item.incidentId}:${item.actorId}`, item]));
+  const now = Date.now();
+  const next: ActiveRouteTrack[] = [];
+
+  for (const inc of incidents) {
+    if ((inc.status !== "DISPATCHED" && inc.status !== "EN_ROUTE") || !inc.assignedVolunteer?.userId) continue;
+    const actorId = inc.assignedVolunteer.userId;
+    const existing = prevMap.get(`${inc.incidentId}:${actorId}`);
+    if (existing) {
+      next.push(existing);
+      continue;
+    }
+    const vol = volunteers.find((v) => v.userId === actorId);
+    const start: RoutePoint = vol ? [vol.lon, vol.lat] : [inc.lon - 0.004, inc.lat - 0.003];
+    const target: RoutePoint = [inc.lon, inc.lat];
+    const shelter = inc.targetShelterId ? shelters.find((s) => s.shelterId === inc.targetShelterId) : undefined;
+    const stops: RoutePoint[] =
+      inc.type === "UNHOUSED" && shelter
+        ? [start, [shelter.lon, shelter.lat], target, [shelter.lon, shelter.lat]]
+        : [start, target];
+    const waypoints = gridRoute(stops);
+    const totalDistanceM = approxDistanceM(waypoints);
+    const durationSec = Math.max(18, Math.ceil(totalDistanceM / 14));
+    const dispatchEntry = inc.timeline?.find((entry) => entry.event === "DISPATCHED");
+    const elapsedSec = dispatchEntry ? Math.max(0, (now - Date.parse(dispatchEntry.at)) / 1000) : 0;
+    const initialProgress = elapsedSec > 0 && elapsedSec < 120 ? Math.min(0.82, Math.max(0.08, elapsedSec / durationSec)) : 0.08;
+    const track: ActiveRouteTrack = {
+      incidentId: inc.incidentId,
+      actorId,
+      waypoints,
+      progress: initialProgress,
+      totalDistanceM,
+      etaSeconds: Math.max(1, Math.ceil((1 - initialProgress) * durationSec)),
+      startedAt: now - initialProgress * durationSec * 1000,
+    };
+    next.push(track);
+    if (typeof window !== "undefined" && onRoadUpgrade) {
+      void getSimulatedRoadRoute(stops).then((road) => {
+        if (road) onRoadUpgrade(inc.incidentId, actorId, road.waypoints, road.totalDistanceM);
+      });
+    }
+  }
+  return next;
+}
+
+export function advanceLiveRouteTracks(tracks: ActiveRouteTrack[], nowMs = Date.now()): ActiveRouteTrack[] {
+  let changed = false;
+  const next = tracks.map((track) => {
+    if (track.progress >= 1) return track;
+    const durationSec = Math.max(18, Math.ceil(track.totalDistanceM / 14));
+    const progress = Math.min(1, Math.max(0, (nowMs - track.startedAt) / (durationSec * 1000)));
+    const etaSeconds = progress >= 1 ? 0 : Math.max(1, Math.ceil((1 - progress) * durationSec));
+    if (Math.abs(progress - track.progress) < 0.002 && etaSeconds === track.etaSeconds) return track;
+    changed = true;
+    return { ...track, progress, etaSeconds };
+  });
+  return changed ? next : tracks;
+}
+
 
 interface RoadRoute { waypoints: RoutePoint[]; totalDistanceM: number }
 

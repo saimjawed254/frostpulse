@@ -29,7 +29,7 @@ const CHANNEL_NAME = "frostpulse_mock_bus";
 
 export interface MockDatabase {
   activeRoutes: ActiveRouteTrack[];
-  simState: { startedAt: number; speed: 1 | 2; bots: "smart" | "always"; responderPrompted: boolean; lastAmbientAt?: number };
+  simState: { startedAt: number; speed: 1 | 2; bots: "smart" | "always"; responderPrompted: boolean; lastAmbientAt?: number; stage?: number };
   notifiedContacts: string[];
   zones: Zone[];
   shelters: Shelter[];
@@ -44,18 +44,22 @@ export interface MockDatabase {
 function initialDb(): MockDatabase {
   const startedAt = Date.now();
   const baseline = new Date(startedAt - 2 * 60 * 60 * 1000).toISOString();
+  const shiftBaseline = MOCK_INCIDENTS.find((item) => item.incidentId === "inc_504") ?? MOCK_INCIDENTS[0];
   return {
     activeRoutes: [],
-    simState: { startedAt, speed: 1, bots: "smart", responderPrompted: false },
+    simState: { startedAt, speed: 1, bots: "smart", responderPrompted: false, stage: 0 },
     notifiedContacts: [],
-    zones: structuredClone(MOCK_ZONES),
+    zones: structuredClone(MOCK_ZONES).map((z) => ({
+      ...z,
+      activeIncidentCount: 0,
+      pendingCheckinCount: 0,
+    })),
     shelters: structuredClone(MOCK_SHELTERS),
     volunteers: structuredClone(MOCK_VOLUNTEERS),
     members: structuredClone(MOCK_MEMBERS),
-    incidents: structuredClone(MOCK_INCIDENTS).map((item) => ({
-      ...item, createdAt: baseline,
-      status: item.reporterId === "usr_ramesh" ? "RESOLVED" : item.status,
-    })),
+    incidents: shiftBaseline
+      ? [{ ...structuredClone(shiftBaseline), status: "RESOLVED", createdAt: baseline }]
+      : [],
     checkins: structuredClone(MOCK_CHECKINS).map((item) => ({ ...item, status: "OK", createdAt: baseline })),
     broadcasts: [],
     users: {},

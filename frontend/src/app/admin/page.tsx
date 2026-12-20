@@ -19,8 +19,14 @@ import {
 import SignOutButton from "@/components/SignOutButton";
 import { speakBrief, speakRemoteBrief } from "@/lib/voicePlayer";
 import type { WeatherGridPoint } from "@/lib/weatherApi";
-import { readDb } from "@/lib/mockStore";
-import { routeProgressLabel, type ActiveRouteTrack } from "@/lib/simRoutes";
+import { mockResetDb, readDb } from "@/lib/mockStore";
+import {
+  advanceLiveRouteTracks,
+  routePosition,
+  routeProgressLabel,
+  syncLiveRouteTracks,
+  type ActiveRouteTrack,
+} from "@/lib/simRoutes";
 import { connectRealtime } from "@/lib/wsClient";
 import {
   isInJurisdiction,
@@ -86,6 +92,13 @@ export default function AdminCommandCenterPage() {
   const [advSeverity, setAdvSeverity] = useState<"INFO" | "WARNING" | "CRITICAL">("WARNING");
   const [actionToast, setActionToast] = useState<string | null>(null);
   const [busy, setBusy] = useState<boolean>(false);
+  const [seqState, setSeqState] = useState<{ running: boolean; step: number; total: number; label: string }>({
+    running: false,
+    step: 0,
+    total: 4,
+    label: "",
+  });
+  const seqTimersRef = useRef<number[]>([]);
 
   const [loadError, setLoadError] = useState(false);
   const [matchError, setMatchError] = useState(false);
@@ -112,6 +125,21 @@ export default function AdminCommandCenterPage() {
             zoneId: incident.zoneId, targetShelterId: incident.targetShelterId ?? undefined,
           }, adminUser)).map((item) => item.incidentId));
           setDemoRoutes(readDb().activeRoutes.filter((route) => ids.has(route.incidentId)));
+        } else {
+          const scopedInc = incAll.filter((incident) => isInJurisdiction({
+            zoneId: incident.zoneId, targetShelterId: incident.targetShelterId ?? undefined,
+          }, adminUser));
+          setDemoRoutes((prev) =>
+            syncLiveRouteTracks(prev, scopedInc, vList, sList, (incidentId, actorId, waypoints, totalDistanceM) => {
+              setDemoRoutes((current) =>
+                current.map((track) =>
+                  track.incidentId === incidentId && track.actorId === actorId
+                    ? { ...track, waypoints, totalDistanceM, etaSeconds: Math.max(12, Math.ceil(totalDistanceM / 14)) }
+                    : track
+                )
+              );
+            })
+          );
         }
         setZones(gridRes.zones);
         setWeatherGrid(gridRes.gridPoints);
@@ -132,6 +160,33 @@ export default function AdminCommandCenterPage() {
     refreshInFlight.current = pending;
     return pending;
   }, [adminUser, campDesk]);
+
+  const stopScenarioSequence = useCallback(() => {
+    for (const id of seqTimersRef.current) window.clearTimeout(id);
+    seqTimersRef.current = [];
+    setSeqState({ running: false, step: 0, total: 4, label: "" });
+  }, []);
+
+  useEffect(() => () => stopScenarioSequence(), [stopScenarioSequence]);
+
+  useEffect(() => {
+    if (DEMO_AUTH || !demoRoutes.some((track) => track.progress < 1)) return;
+    const timer = window.setInterval(() => {
+      setDemoRoutes((prev) => advanceLiveRouteTracks(prev));
+    }, 1000);
+    return () => window.clearInterval(timer);
+  }, [demoRoutes]);
+
+  const displayVolunteers = useMemo(() => {
+    if (DEMO_AUTH || demoRoutes.length === 0) return volunteers;
+    const byActor = new Map(demoRoutes.map((track) => [track.actorId, track]));
+    return volunteers.map((vol) => {
+      const route = byActor.get(vol.userId);
+      if (!route || route.waypoints.length < 2) return vol;
+      const { point } = routePosition(route.waypoints, route.progress);
+      return { ...vol, lon: point[0], lat: point[1] };
+    });
+  }, [volunteers, demoRoutes]);
 
   useEffect(() => {
     const stored = loadStoredUser();
@@ -366,6 +421,98 @@ export default function AdminCommandCenterPage() {
     }
   };
 
+  const handleStartScenarioSequence = () => {
+    if (!adminUser || adminUser.adminTier !== "HQ") return;
+    stopScenarioSequence();
+    if (DEMO_AUTH) {
+      mockResetDb();
+      setShowSimModal(false);
+      setActionToast("Staggered Patna simulation restarted (triggers every 3–8s)");
+      void refreshAll();
+      return;
+    }
+
+    const beats: Array<{ delayMs: number; label: string; run: () => Promise<void> }> = [
+      {
+        delayMs: 0,
+        label: "Triggering -11.4°C Kankarbagh plunge & senior check-ins",
+        run: async () => {
+          await api.simulator.triggerColdSnap({
+            zoneId: simZoneId,
+            tempDropC: -11.4,
+            newTempC: 6.4,
+            visibilityM: 95,
+            triggerSeniorCheckins: true,
+          });
+        },
+      },
+      {
+        delayMs: 7000,
+        label: "Logging bystander unhoused pin near Chiraiyatand Overbridge",
+        run: async () => {
+          await api.reports.unhoused({
+            reporterId: adminUser.userId,
+            reporterName: "Patrol Unit PT-04",
+            lat: 25.5952,
+            lon: 85.1608,
+            peopleCount: 3,
+            needsBlanket: true,
+            needsMedical: false,
+            notes: "3 stranded outdoor workers near Chiraiyatand Overbridge",
+          });
+        },
+      },
+      {
+        delayMs: 15000,
+        label: "Dispatching Kumhrar respiratory SOS escalation (Step Functions 8s)",
+        run: async () => {
+          await api.incidents.createSos({
+            userId: adminUser.userId,
+            reporterName: "Rajendra Prasad (71)",
+            lat: 25.5942,
+            lon: 85.1893,
+            lang: "en",
+            symptomNotes: "Acute winter asthma flare in dense fog",
+            demoFastMode: true,
+          });
+        },
+      },
+      {
+        delayMs: 23000,
+        label: "Publishing city-wide critical shelter advisory",
+        run: async () => {
+          await api.broadcasts.send({
+            senderTier: "HQ",
+            zoneId: null,
+            message: "Severe cold plunge & 95m fog in South Patna — shelters & relief vans active.",
+            severity: "CRITICAL",
+          });
+        },
+      },
+    ];
+
+    setShowSimModal(false);
+    setSeqState({ running: true, step: 0, total: beats.length, label: beats[0].label });
+
+    beats.forEach((beat, index) => {
+      const id = window.setTimeout(async () => {
+        setSeqState({ running: true, step: index + 1, total: beats.length, label: beat.label });
+        try {
+          await beat.run();
+          await refreshAll();
+          if (index === beats.length - 1) {
+            setSeqState({ running: false, step: beats.length, total: beats.length, label: "Sequence complete" });
+            setActionToast("Time-paced 4-stage live AWS scenario complete");
+          }
+        } catch (err) {
+          stopScenarioSequence();
+          setActionToast(err instanceof Error ? err.message : "Live scenario beat failed.");
+        }
+      }, beat.delayMs);
+      seqTimersRef.current.push(id);
+    });
+  };
+
   const handleResetSimulation = async () => {
     setBusy(true);
     try {
@@ -578,10 +725,10 @@ export default function AdminCommandCenterPage() {
           zones={zones}
           weatherGrid={weatherGrid}
           shelters={shelters}
-          volunteers={volunteers}
+          volunteers={displayVolunteers}
           members={members}
           incidents={activeIncidents}
-          demoRoutes={DEMO_AUTH ? demoRoutes : undefined}
+          demoRoutes={demoRoutes}
           selectedIncidentId={selectedIncidentId}
           focusCoords={focusCoords}
           mapActionsRef={mapActionsRef}
@@ -671,6 +818,18 @@ export default function AdminCommandCenterPage() {
                 <path d="M21 21l-4.35-4.35" />
               </svg>
             </div>
+
+            {seqState.running && adminUser.adminTier === "HQ" && (
+              <button
+                type="button"
+                onClick={stopScenarioSequence}
+                title={seqState.label}
+                className="flex h-8 items-center gap-1.5 rounded-full bg-red-500/20 px-3 text-xs font-normal text-red-100 backdrop-blur-md hover:bg-red-500/30"
+              >
+                <span className="h-1.5 w-1.5 animate-ping rounded-full bg-red-400" />
+                Live Seq {seqState.step}/{seqState.total} · Stop
+              </button>
+            )}
 
             {hasSim && adminUser.adminTier === "HQ" && (
               <button
@@ -1751,6 +1910,36 @@ export default function AdminCommandCenterPage() {
                     Trigger Plunge
                   </button>
                 </div>
+                {adminUser.adminTier === "HQ" && (
+                  <div className="mt-3 flex items-center justify-between gap-2 border-t border-white/10 pt-3">
+                    <div>
+                      <p className="text-[11px] font-medium text-sky-200">Time-Paced Scenario Runner</p>
+                      <p className="text-[10px] text-white/55">
+                        {DEMO_AUTH
+                          ? "Triggers cold snap, SOS & outreach beats every 3–8s."
+                          : "Staggers 4 live AWS events over 23s (Zero idle loop)."}
+                      </p>
+                    </div>
+                    {seqState.running ? (
+                      <button
+                        type="button"
+                        onClick={stopScenarioSequence}
+                        className="shrink-0 rounded-xl bg-red-500/25 px-3 py-1.5 text-[11px] font-medium text-red-100 hover:bg-red-500/35"
+                      >
+                        Stop ({seqState.step}/{seqState.total})
+                      </button>
+                    ) : (
+                      <button
+                        type="button"
+                        disabled={busy}
+                        onClick={handleStartScenarioSequence}
+                        className="shrink-0 rounded-xl bg-sky-500/25 px-3 py-1.5 text-[11px] font-medium text-sky-100 hover:bg-sky-500/35 disabled:opacity-40"
+                      >
+                        {DEMO_AUTH ? "Restart Timeline" : "Run Live Sequence"}
+                      </button>
+                    )}
+                  </div>
+                )}
               </div>
 
               <form onSubmit={handleSendAdvisory} className="fp-subcard rounded-2xl p-4">

@@ -26,7 +26,7 @@ import { MemberSettingsModal } from "@/components/app/MemberSettingsModal";
 import { SlideToSos } from "@/components/app/SlideToSos";
 import { UnhousedReportModal } from "@/components/app/UnhousedReportModal";
 import { haversineM, mockEscalateIncident, readDb } from "@/lib/mockStore";
-import { routeProgressLabel, type ActiveRouteTrack } from "@/lib/simRoutes";
+import { advanceLiveRouteTracks, routeProgressLabel, syncLiveRouteTracks, type ActiveRouteTrack } from "@/lib/simRoutes";
 import { makeMockJudgeUser } from "@/lib/mockData";
 import { speakBrief, speakRemoteBrief, startRingtone, stopSpeech } from "@/lib/voicePlayer";
 import { connectRealtime } from "@/lib/wsClient";
@@ -174,6 +174,29 @@ export default function UnifiedMemberAppPage() {
       const ownSos = activeInc.find((item) => item.type === "SOS" && item.reporterId === user.userId &&
         Date.parse(item.createdAt) >= world.simState.startedAt);
       setActiveSosId(ownSos?.incidentId ?? null);
+    } else {
+      const personalInc = activeInc.filter((item) => item.reporterId === user.userId ||
+        item.assignedVolunteer?.userId === user.userId);
+      setRoutes((prev) =>
+        syncLiveRouteTracks(
+          prev,
+          personalInc,
+          [{ userId: user.userId, lat: user.lat, lon: user.lon }],
+          s,
+          (incidentId, actorId, waypoints, totalDistanceM) => {
+            setRoutes((current) =>
+              current.map((track) =>
+                track.incidentId === incidentId && track.actorId === actorId
+                  ? { ...track, waypoints, totalDistanceM, etaSeconds: Math.max(12, Math.ceil(totalDistanceM / 14)) }
+                  : track
+              )
+            );
+          }
+        )
+      );
+      const ownSos = activeInc.find((item) => item.type === "SOS" && item.reporterId === user.userId &&
+        item.status !== "RESOLVED" && item.status !== "DECLINED");
+      setActiveSosId(ownSos?.incidentId ?? null);
     }
     setShelters(s);
     setIncidents(activeInc);
@@ -265,6 +288,14 @@ export default function UnifiedMemberAppPage() {
     );
   }, [user.userId, user.name, user.available, user.lat, user.lon, user.zoneId, refreshData, pushNotification, enqueueIncomingCall]);
 
+  useEffect(() => {
+    if (DEMO_AUTH || !routes.some((route) => route.progress < 1)) return;
+    const timer = window.setInterval(() => {
+      setRoutes((prev) => advanceLiveRouteTracks(prev));
+    }, 1000);
+    return () => window.clearInterval(timer);
+  }, [routes]);
+
   // Ringtone plays if any queued incoming call has not been answered yet
   const hasUnansweredIncoming = incomingCalls.some((c) => !answeredCallIds[c.incidentId]);
   useEffect(() => {
@@ -304,6 +335,12 @@ export default function UnifiedMemberAppPage() {
         "en"
       );
       await refreshData();
+    } catch (err) {
+      pushNotification(
+        "SOS Failed",
+        err instanceof Error ? err.message : "Could not dispatch SOS right now. Try again.",
+        "urgent"
+      );
     } finally {
       setSosSending(false);
     }
@@ -554,47 +591,64 @@ export default function UnifiedMemberAppPage() {
 
   async function submitUnhousedReport(e: React.FormEvent) {
     e.preventDefault();
-    const res = await api.reports.unhoused({
-      reporterId: user.userId,
-      reporterName: user.name,
-      lat: user.lat,
-      lon: user.lon,
-      peopleCount,
-      needsBlanket,
-      needsMedical,
-      notes: reportNotes,
-      photoPreviewUrl: photoPreview,
-    });
-    setRecommendedShelter(res.nearestShelter);
-    setReportOpen(false);
-    setReportNotes("");
-    pushNotification(
-      "Outreach",
-      `Matched ${res.nearestShelter.name} (${res.nearestShelter.bedsOpen} beds open)`,
-      "info"
-    );
-    await refreshData();
+    try {
+      const res = await api.reports.unhoused({
+        reporterId: user.userId,
+        reporterName: user.name,
+        lat: user.lat,
+        lon: user.lon,
+        peopleCount,
+        needsBlanket,
+        needsMedical,
+        notes: reportNotes,
+        photoPreviewUrl: photoPreview,
+      });
+      setRecommendedShelter(res.nearestShelter);
+      setReportOpen(false);
+      setReportNotes("");
+      pushNotification(
+        "Outreach",
+        `Matched ${res.nearestShelter.name} (${res.nearestShelter.bedsOpen} beds open)`,
+        "info"
+      );
+      await refreshData();
+    } catch (err) {
+      pushNotification(
+        "Outreach Error",
+        err instanceof Error ? err.message : "Could not submit outreach report right now.",
+        "warn"
+      );
+    }
   }
 
   async function saveSettings(e: React.FormEvent) {
     e.preventDefault();
-    const { user: updated } = await api.auth.updateProfile({
-      name: editName.trim() || user.name,
-      phone: editPhone.trim(),
-      age: Number(editAge) || undefined,
-      conditions: editConditions,
-      medicalInstructions: editMedNotes.trim(),
-      trustedContacts: editContacts,
-      volunteerMode: true,
-      available: editAlertsOn,
-    });
-    setUser(updated);
-    setSettingsSavedMsg(true);
-    setTimeout(() => {
-      setSettingsSavedMsg(false);
-      setSettingsOpen(false);
-    }, 650);
-    await refreshData();
+    const parsedAge = editAge.trim() ? Math.round(Number(editAge)) : undefined;
+    try {
+      const { user: updated } = await api.auth.updateProfile({
+        name: editName.trim() || user.name,
+        phone: editPhone.trim(),
+        age: parsedAge !== undefined && Number.isFinite(parsedAge) && parsedAge >= 0 ? parsedAge : undefined,
+        conditions: editConditions,
+        medicalInstructions: editMedNotes.trim(),
+        trustedContacts: editContacts,
+        volunteerMode: true,
+        available: editAlertsOn,
+      });
+      setUser(updated);
+      setSettingsSavedMsg(true);
+      setTimeout(() => {
+        setSettingsSavedMsg(false);
+        setSettingsOpen(false);
+      }, 650);
+      await refreshData();
+    } catch (err) {
+      pushNotification(
+        "Profile Error",
+        err instanceof Error ? err.message : "Could not save profile changes.",
+        "warn"
+      );
+    }
   }
 
   function addTrustedContact() {
@@ -630,11 +684,20 @@ export default function UnifiedMemberAppPage() {
   async function handleAcceptCall(inc: Incident) {
     stopSpeech();
     stopRingRef.current?.();
-    await api.incidents.assign(inc.incidentId, { volunteerId: user.userId });
-    setIncomingCalls((prev) => prev.filter((c) => c.incidentId !== inc.incidentId));
-    setCallIdx(0);
-    pushNotification("Mission", `En route to ${inc.reporterName}`, "info");
-    await refreshData();
+    try {
+      await api.incidents.assign(inc.incidentId, { volunteerId: user.userId });
+      setIncomingCalls((prev) => prev.filter((c) => c.incidentId !== inc.incidentId));
+      setCallIdx(0);
+      pushNotification("Mission", `En route to ${inc.reporterName}`, "info");
+      await refreshData();
+    } catch (err) {
+      pushNotification(
+        "Mission Taken",
+        err instanceof Error ? err.message : "Another responder may have already accepted this call.",
+        "warn"
+      );
+      await refreshData();
+    }
   }
 
   function handleDeclineCall(inc: Incident) {

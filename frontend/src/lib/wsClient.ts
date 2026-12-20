@@ -3,6 +3,8 @@ import { subscribeMockBus } from "@/lib/mockStore";
 import type { WsEnvelope } from "@/types/frostpulse";
 
 const WS_URL = process.env.NEXT_PUBLIC_WS_URL || "";
+const IS_LIVE_API = Boolean(process.env.NEXT_PUBLIC_API_URL) && process.env.NEXT_PUBLIC_USE_MOCK === "false";
+const FALLBACK_POLL_MS = IS_LIVE_API ? 15000 : 3500;
 
 export function connectRealtime(
   params: { userId: string; role: string },
@@ -19,13 +21,15 @@ export function connectRealtime(
   const unsubMock = subscribeMockBus(onEvent);
 
   const pollId = setInterval(() => {
+    if (typeof document !== "undefined" && document.visibilityState === "hidden") return;
     if (!ws || ws.readyState !== WebSocket.OPEN) {
       onFallbackPoll();
     }
-  }, 3500);
+  }, FALLBACK_POLL_MS);
 
   const openSocket = () => {
     if (closed || !(WS_URL.startsWith("wss://") || WS_URL.startsWith("ws://"))) return;
+    if (typeof document !== "undefined" && document.visibilityState === "hidden") return;
     try {
       const accessToken = loadAccessToken();
       const accessParam =
@@ -70,15 +74,29 @@ export function connectRealtime(
         }
       };
     } catch {
-      // silent fallback to 3.5s polling
+      // silent fallback to interval polling
     }
   };
 
+  const onVisibilityChange = () => {
+    if (typeof document === "undefined" || document.visibilityState !== "visible") return;
+    onFallbackPoll();
+    if (!ws || ws.readyState === WebSocket.CLOSED) {
+      openSocket();
+    }
+  };
+
+  if (typeof document !== "undefined") {
+    document.addEventListener("visibilitychange", onVisibilityChange);
+  }
   openSocket();
 
   return () => {
     closed = true;
     clearInterval(pollId);
+    if (typeof document !== "undefined") {
+      document.removeEventListener("visibilitychange", onVisibilityChange);
+    }
     if (heartbeatTimer) clearInterval(heartbeatTimer);
     if (reconnectTimer) clearTimeout(reconnectTimer);
     unsubMock();

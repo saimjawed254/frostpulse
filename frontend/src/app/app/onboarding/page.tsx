@@ -18,7 +18,7 @@ const CONDITIONS: { id: HealthCondition; label: string }[] = [
 export default function OnboardingPage() {
   const router = useRouter();
   const [lang] = useState<PreferredLang>("en");
-  const [zoneId, setZoneId] = useState("zone_jahangirpuri");
+  const [zoneId, setZoneId] = useState(MOCK_ZONES[0]?.zoneId ?? "zone_kankarbagh");
   const [age, setAge] = useState("68");
   const [conditions, setConditions] = useState<HealthCondition[]>([]);
   const [volunteerMode, setVolunteerMode] = useState(true);

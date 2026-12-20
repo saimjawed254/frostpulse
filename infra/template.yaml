@@ -7,7 +7,17 @@ Parameters:
     Type: String
     Default: http://localhost:3000
     AllowedPattern: '^(https://[^/:*\s]+|http://localhost:[0-9]+)$'
-    Description: Exact browser origin without a trailing slash
+    Description: Primary exact browser origin without a trailing slash
+  SecondaryFrontendOrigin:
+    Type: String
+    Default: ''
+    AllowedPattern: '^(https://[^/:*\s]+|http://localhost:[0-9]+)?$'
+    Description: Optional second exact browser origin (e.g. free *.amplifyapp.com or *.vercel.app URL while keeping http://localhost:3000 allowed)
+  BillingAlertEmail:
+    Type: String
+    Default: ''
+    AllowedPattern: '^([^\s@]+@[^\s@]+\.[^\s@]+)?$'
+    Description: Optional email for a $0.90 monthly AWS Budgets safety alert (free for first 2 budgets)
   AdminInviteCode:
     Type: String
     NoEcho: true
@@ -56,6 +66,7 @@ Globals:
     CorsConfiguration:
       AllowOrigins:
         - !Ref FrontendOrigin
+        - !If [HasSecondaryOrigin, !Ref SecondaryFrontendOrigin, !Ref "AWS::NoValue"]
       AllowHeaders: [Content-Type, Authorization]
       AllowMethods: [GET, POST, PATCH, PUT, OPTIONS]
     DefaultRouteSettings:
@@ -69,6 +80,10 @@ Globals:
             issuer: !Sub "https://cognito-idp.${AWS::Region}.${AWS::URLSuffix}/${AuthUserPool}"
             audience:
               - !Ref AuthUserPoolClient
+
+Conditions:
+  HasSecondaryOrigin: !Not [!Equals [!Ref SecondaryFrontendOrigin, '']]
+  HasBillingAlertEmail: !Not [!Equals [!Ref BillingAlertEmail, '']]
 
 Resources:
   AuthUserPool:
@@ -126,8 +141,8 @@ Resources:
       TableName: FrostPulse_Users
       BillingMode: PROVISIONED
       ProvisionedThroughput:
-        ReadCapacityUnits: 5
-        WriteCapacityUnits: 5
+        ReadCapacityUnits: 3
+        WriteCapacityUnits: 3
       AttributeDefinitions:
         - AttributeName: userId
           AttributeType: S
@@ -144,17 +159,24 @@ Resources:
           Projection:
             ProjectionType: ALL
           ProvisionedThroughput:
-            ReadCapacityUnits: 5
-            WriteCapacityUnits: 5
+            ReadCapacityUnits: 2
+            WriteCapacityUnits: 2
       TimeToLiveSpecification:
         AttributeName: expiresAt
         Enabled: true
+
+  AuthLogGroup:
+    Type: AWS::Logs::LogGroup
+    Properties:
+      RetentionInDays: 7
 
   AuthFunction:
     Type: AWS::Serverless::Function
     Properties:
       CodeUri: ../backend/
       Handler: lambdas.auth.handler.handler
+      LoggingConfig:
+        LogGroup: !Ref AuthLogGroup
       Environment:
         Variables:
           USERS_TABLE: !Ref UsersTable
@@ -230,8 +252,8 @@ Resources:
       TableName: FrostPulse_Zones
       BillingMode: PROVISIONED
       ProvisionedThroughput:
-        ReadCapacityUnits: 5
-        WriteCapacityUnits: 5
+        ReadCapacityUnits: 2
+        WriteCapacityUnits: 2
       AttributeDefinitions:
         - AttributeName: zoneId
           AttributeType: S
@@ -247,8 +269,8 @@ Resources:
       TableName: FrostPulse_Incidents
       BillingMode: PROVISIONED
       ProvisionedThroughput:
-        ReadCapacityUnits: 5
-        WriteCapacityUnits: 5
+        ReadCapacityUnits: 4
+        WriteCapacityUnits: 4
       AttributeDefinitions:
         - AttributeName: incidentId
           AttributeType: S
@@ -265,11 +287,16 @@ Resources:
           Projection:
             ProjectionType: ALL
           ProvisionedThroughput:
-            ReadCapacityUnits: 5
-            WriteCapacityUnits: 5
+            ReadCapacityUnits: 3
+            WriteCapacityUnits: 3
       TimeToLiveSpecification:
         AttributeName: weatherExpiresAt
         Enabled: true
+
+  WeatherPollerLogGroup:
+    Type: AWS::Logs::LogGroup
+    Properties:
+      RetentionInDays: 7
 
   WeatherPollerFunction:
     Type: AWS::Serverless::Function
@@ -277,7 +304,8 @@ Resources:
       CodeUri: ../backend/
       Handler: lambdas.weather_shield.poller.handler
       Timeout: 120
-      ReservedConcurrentExecutions: 1
+      LoggingConfig:
+        LogGroup: !Ref WeatherPollerLogGroup
       Environment:
         Variables:
           OPEN_METEO_URL: https://api.open-meteo.com/v1/forecast
@@ -305,11 +333,18 @@ Resources:
           Properties:
             Schedule: rate(15 minutes)
 
+  WeatherApiLogGroup:
+    Type: AWS::Logs::LogGroup
+    Properties:
+      RetentionInDays: 7
+
   WeatherApiFunction:
     Type: AWS::Serverless::Function
     Properties:
       CodeUri: ../backend/
       Handler: lambdas.weather_shield.handler.handler
+      LoggingConfig:
+        LogGroup: !Ref WeatherApiLogGroup
       Environment:
         Variables:
           USER_POOL_CLIENT_ID: !Ref AuthUserPoolClient
@@ -430,12 +465,19 @@ Resources:
               Bool:
                 aws:SecureTransport: false
 
+  AiTriageVoiceLogGroup:
+    Type: AWS::Logs::LogGroup
+    Properties:
+      RetentionInDays: 7
+
   AiTriageVoiceFunction:
     Type: AWS::Serverless::Function
     Properties:
       CodeUri: ../backend/
       Handler: lambdas.ai_triage_voice.handler.handler
       Timeout: 25
+      LoggingConfig:
+        LogGroup: !Ref AiTriageVoiceLogGroup
       Environment:
         Variables:
           TRIAGE_MODEL_ID: !Ref TriageModelId
@@ -517,6 +559,7 @@ Resources:
         CorsRules:
           - AllowedOrigins:
               - !Ref FrontendOrigin
+              - !If [HasSecondaryOrigin, !Ref SecondaryFrontendOrigin, !Ref "AWS::NoValue"]
             AllowedMethods: [PUT]
             AllowedHeaders: [Content-Type]
             MaxAge: 300
@@ -542,12 +585,19 @@ Resources:
               Bool:
                 aws:SecureTransport: false
 
+  SosEscalationTaskLogGroup:
+    Type: AWS::Logs::LogGroup
+    Properties:
+      RetentionInDays: 7
+
   SosEscalationTaskFunction:
     Type: AWS::Serverless::Function
     Properties:
       CodeUri: ../backend/
       Handler: lambdas.sos_dispatch.escalation.task_handler
       Timeout: 20
+      LoggingConfig:
+        LogGroup: !Ref SosEscalationTaskLogGroup
       Environment:
         Variables:
           USER_POOL_CLIENT_ID: !Ref AuthUserPoolClient
@@ -627,12 +677,19 @@ Resources:
               Action: lambda:InvokeFunction
               Resource: !GetAtt SosEscalationTaskFunction.Arn
 
+  SosDispatchLogGroup:
+    Type: AWS::Logs::LogGroup
+    Properties:
+      RetentionInDays: 7
+
   SosDispatchFunction:
     Type: AWS::Serverless::Function
     Properties:
       CodeUri: ../backend/
       Handler: lambdas.sos_dispatch.handler.handler
       Timeout: 20
+      LoggingConfig:
+        LogGroup: !Ref SosDispatchLogGroup
       Environment:
         Variables:
           USER_POOL_CLIENT_ID: !Ref AuthUserPoolClient
@@ -785,12 +842,19 @@ Resources:
       ProtocolType: WEBSOCKET
       RouteSelectionExpression: "$request.body.action"
 
+  WebsocketAlertsLogGroup:
+    Type: AWS::Logs::LogGroup
+    Properties:
+      RetentionInDays: 7
+
   WebsocketAlertsFunction:
     Type: AWS::Serverless::Function
     Properties:
       CodeUri: ../backend/
       Handler: lambdas.websocket_alerts.handler.handler
       Timeout: 20
+      LoggingConfig:
+        LogGroup: !Ref WebsocketAlertsLogGroup
       Environment:
         Variables:
           CONNECTIONS_TABLE: !Ref ConnectionsTable
@@ -882,10 +946,20 @@ Resources:
       ApiId: !Ref FrostPulseWebSocketApi
       StageName: prod
       DeploymentId: !Ref WebSocketDeployment
+      DefaultRouteSettings:
+        ThrottlingBurstLimit: 10
+        ThrottlingRateLimit: 5
+
+  HealthLogGroup:
+    Type: AWS::Logs::LogGroup
+    Properties:
+      RetentionInDays: 7
 
   HealthFunction:
     Type: AWS::Serverless::Function
     Properties:
+      LoggingConfig:
+        LogGroup: !Ref HealthLogGroup
       InlineCode: |
         import json, os, datetime
         def handler(event, context):
@@ -905,6 +979,43 @@ Resources:
           Properties:
             Path: /health
             Method: GET
+
+  BillingAlertBudget:
+    Type: AWS::Budgets::Budget
+    Condition: HasBillingAlertEmail
+    Properties:
+      Budget:
+        BudgetName: !Sub "${AWS::StackName}-under-1usd-guard"
+        BudgetType: COST
+        TimeUnit: MONTHLY
+        BudgetLimit:
+          Amount: 0.9
+          Unit: USD
+      NotificationsWithSubscribers:
+        - Notification:
+            NotificationType: ACTUAL
+            ComparisonOperator: GREATER_THAN
+            Threshold: 50
+            ThresholdType: PERCENTAGE
+          Subscribers:
+            - SubscriptionType: EMAIL
+              Address: !Ref BillingAlertEmail
+        - Notification:
+            NotificationType: ACTUAL
+            ComparisonOperator: GREATER_THAN
+            Threshold: 85
+            ThresholdType: PERCENTAGE
+          Subscribers:
+            - SubscriptionType: EMAIL
+              Address: !Ref BillingAlertEmail
+        - Notification:
+            NotificationType: FORECASTED
+            ComparisonOperator: GREATER_THAN
+            Threshold: 100
+            ThresholdType: PERCENTAGE
+          Subscribers:
+            - SubscriptionType: EMAIL
+              Address: !Ref BillingAlertEmail
 
 Outputs:
   AiTriageVoiceFunctionArn:
